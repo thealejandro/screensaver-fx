@@ -3,7 +3,7 @@ import React from 'react';
 import {AbsoluteFill, Sequence, useCurrentFrame} from 'remotion';
 import {useLang, useT} from '../i18n';
 import {B, C, Clip, Etiqueta, FadeIn, MONO, Words, num, ramp, useIsVertical} from '../lib';
-import {TEMAS, TEXTOS, efecto} from '../textos';
+import {EFECTOS, TEMAS, TEXTOS, efecto} from '../textos';
 import type {Marcas} from '../Timeline';
 
 /** Titular arriba (dentro de la zona segura) sobre la animación. */
@@ -77,7 +77,7 @@ export const Efectos: React.FC<{ids: string[]; titular: string; marcas: Marcas; 
           <Abajo bajoTitular>
             <Etiqueta size={v ? 34 : 28}>
               <span style={{color: C.lente}}>{String(numeros ? numeros[i] : desde + i + 1).padStart(2, '0')}</span>
-              <span style={{color: C.faint}}> / 16 · </span>
+              <span style={{color: C.faint}}> / {EFECTOS.length} · </span>
               {efecto(id)[lang]}
             </Etiqueta>
           </Abajo>

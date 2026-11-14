@@ -29,7 +29,7 @@ FPS = 60
 PANTALLA = {'v': (1080, 1920, 1080, 1920), 'h': (1920, 1080, 1920, 1080), 't': (1920, 1080, 480, 270)}
 # Rótulo de los clips: en vertical solo «FX» (escala x3 exacta); en horizontal, «FX» y «screensaver».
 ROTULO = {'v': 'banner=text|title=FX', 'h': 'banner=text|title=FX|subtitle=screensaver', 't': 'banner=text|title=FX|subtitle=screensaver'}
-TEXTO = {'es': 'banner=text|title=CAFÉ|subtitle=ya vuelvo', 'en': 'banner=text|title=BRB|subtitle=back soon'}
+TEXTO = {'es': 'banner=text|title=CAFÉ|subtitle=ya vuelvo|font=shadow', 'en': 'banner=text|title=BRB|subtitle=back soon|font=shadow'}
 ARTE = 'banner=file|art=' + os.path.join(PROMO, 'public', 'arte.txt')
 ARTE_FX = 'neon'
 COMUN = 'seed=7|now=2026-11-09 21:47:10|weekday=0'
@@ -40,6 +40,8 @@ INICIO = {
     'neon': 0.6, 'starfield': 2.0, 'terminal': 2.2, 'glitch': 1.3, 'plasma': 1.5, 'clock': 0.6,
     'decrypt': 0.5, 'rain': 0.6, 'beams': 0.6, 'slide': 0.4, 'scatter': 1.0, 'burn': 1.5,
     'matrix': 1.2, 'waves': 1.0, 'spotlights': 1.5, 'wipe': 0.9,
+    'storm': 3.8, 'fireworks': 2.5, 'vortex': 3.2, 'aurora': 2.6, 'retro': 1.3, 'radar': 1.0, 'spiral': 1.8,
+    'laser': 2.2, 'comet': 0.6,
 }
 EFECTOS = list(INICIO)
 TEMAS_VERTICAL = ['aero-night', 'obsidiana', 'ventura', 'big-sur', 'fluent', 'cupertino']

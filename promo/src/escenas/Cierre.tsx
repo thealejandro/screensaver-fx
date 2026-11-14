@@ -3,7 +3,7 @@ import React from 'react';
 import {AbsoluteFill, Img, staticFile, useCurrentFrame} from 'remotion';
 import {useT} from '../i18n';
 import {B, C, FONT, FadeIn, Fondo, MONO, Recreacion, Words, num, ramp, useIsVertical, EASE_OUT} from '../lib';
-import {CMD_MAC, CMD_WIN, REPO, TEXTOS, WEB} from '../textos';
+import {CMD_LINUX, CMD_MAC, CMD_WIN, OTRAS_VIAS, REPO, TEXTOS, WEB} from '../textos';
 import type {Marcas} from '../Timeline';
 
 const Terminal: React.FC<{
@@ -16,7 +16,8 @@ const Terminal: React.FC<{
   w: number;
   size: number;
   alto: number;
-}> = ({titulo, prompt, cmd, lineas, teclea, salen, w, size, alto}) => {
+  cabecera?: boolean;
+}> = ({titulo, prompt, cmd, lineas, teclea, salen, w, size, alto, cabecera = true}) => {
   const frame = useCurrentFrame();
   const TYPE = 40;
   const n = Math.round(ramp(frame, teclea, teclea + TYPE, (x) => x) * cmd.length);
@@ -45,7 +46,7 @@ const Terminal: React.FC<{
         {tecleando && cursor ? <span style={{color: C.lente}}>▌</span> : null}
         {frame >= salen[0] - B / 2 ? (
           <div style={{marginTop: size * 0.8, wordBreak: 'normal'}}>
-            <div style={{color: C.lente}}>{'  ❯ Screensaver FX'}</div>
+            {cabecera ? <div style={{color: C.lente}}>{'  ❯ Screensaver FX'}</div> : null}
             {lineas.map((l, i) =>
               frame >= salen[i] ? (
                 <div key={i} style={{paddingLeft: '2ch', textIndent: 0, color: i === lineas.length - 1 ? C.loza : C.dim}}>
@@ -66,6 +67,8 @@ export const Instalar: React.FC<{marcas: Marcas}> = ({marcas}) => {
   const teclea = num(marcas.teclea) * B;
   const salen = (marcas.lineas as number[]).map((x) => x * B);
   const mac = marcas.mac === undefined ? null : num(marcas.mac) * B;
+  const linux = marcas.linux === undefined ? null : num(marcas.linux) * B;
+  const tres = linux !== null;
   return (
     <Fondo>
       <AbsoluteFill style={{alignItems: 'center', paddingTop: v ? 300 : 80}}>
@@ -76,7 +79,7 @@ export const Instalar: React.FC<{marcas: Marcas}> = ({marcas}) => {
         <FadeIn start={8} style={{marginTop: v ? 30 : 26}}>
           <Recreacion text={t.recreacion} size={v ? 24 : 20} />
         </FadeIn>
-        <FadeIn start={4} style={{marginTop: v ? 26 : 24, display: 'flex', gap: 32}}>
+        <FadeIn start={4} style={{marginTop: v ? 26 : 24, display: 'flex', gap: tres ? 24 : 32}}>
           <Terminal
             titulo="PowerShell"
             prompt="PS> "
@@ -84,9 +87,9 @@ export const Instalar: React.FC<{marcas: Marcas}> = ({marcas}) => {
             lineas={t.terminal.win}
             teclea={teclea}
             salen={salen}
-            w={v ? 950 : 860}
-            size={v ? 28 : 22}
-            alto={v ? 560 : 470}
+            w={v ? 950 : tres ? 596 : 860}
+            size={v ? 28 : tres ? 19 : 22}
+            alto={v ? 480 : tres ? 440 : 470}
           />
           {mac !== null ? (
             <Terminal
@@ -96,12 +99,38 @@ export const Instalar: React.FC<{marcas: Marcas}> = ({marcas}) => {
               lineas={t.terminal.mac}
               teclea={mac}
               salen={[mac + 1.5 * B, mac + 2.25 * B, mac + 3 * B]}
-              w={860}
-              size={22}
-              alto={470}
+              w={tres ? 596 : 860}
+              size={tres ? 19 : 22}
+              alto={tres ? 440 : 470}
+            />
+          ) : null}
+          {linux !== null ? (
+            <Terminal
+              titulo="bash · Omarchy"
+              prompt="$ "
+              cmd={CMD_LINUX}
+              lineas={t.terminal.linux}
+              teclea={linux}
+              salen={[linux + 1.75 * B, linux + 2.5 * B, linux + 3.25 * B]}
+              w={596}
+              size={19}
+              alto={440}
+              cabecera={false}
             />
           ) : null}
         </FadeIn>
+        {v ? (
+          <FadeIn start={1.5 * B} style={{marginTop: 28}}>
+            <div style={{fontFamily: MONO, fontSize: 26, lineHeight: 1.5, color: C.dim}}>
+              {OTRAS_VIAS.map(([so, vias]) => (
+                <div key={so} style={{display: 'flex'}}>
+                  <span style={{width: '9ch', color: C.lente}}>{so}</span>
+                  <span>{vias}</span>
+                </div>
+              ))}
+            </div>
+          </FadeIn>
+        ) : null}
       </AbsoluteFill>
     </Fondo>
   );

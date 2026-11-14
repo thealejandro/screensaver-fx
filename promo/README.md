@@ -13,8 +13,8 @@ Además salen una portada (1080 × 1920), un póster (1920 × 1080), una versió
 estado (menos de 25 MB), una versión web del reel a 720p (8 MB como mucho, con su póster) y un clip corto en
 inglés para el README (MP4 y GIF, sin audio).
 
-Las animaciones que se ven son las del motor real (`core/`), no una imitación. Las ventanas de configuración
-de Windows y de macOS y la terminal son recreaciones con las cadenas reales del código, van marcadas como
+Las animaciones que se ven (los 41 efectos de la v0.1.16) son las del motor real (`core/`), no una imitación. Las ventanas de configuración
+de Windows y de macOS y las terminales (PowerShell, zsh y la de Linux con Omarchy) son recreaciones con las cadenas reales del código, van marcadas como
 «Recreación» y no llevan logotipos de ningún sistema.
 
 ## Uso
@@ -93,4 +93,4 @@ salas> --format reel`.
   [Groove MIDI Dataset](https://magenta.withgoogle.com/datasets/groove) de Gillick, Roberts, Engel, Eck y Bamman
   (Google Magenta), CC BY 4.0.
 - El logotipo (`public/marca/`) es la marca de thealejandro y no está cubierto por la licencia MIT.
-- Screensaver FX se inspira en Omarchy y en terminaltexteffects. No tiene relación con Microsoft ni con Apple.
+- Screensaver FX se inspira en Omarchy y en terminaltexteffects. No tiene relación con Microsoft, con Apple ni con Omarchy.

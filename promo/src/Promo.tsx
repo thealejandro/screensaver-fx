@@ -9,10 +9,10 @@ import {Config} from './escenas/Config';
 import {Cierre, Corte, Instalar} from './escenas/Cierre';
 import {EFECTOS, TEXTOS} from './textos';
 
-const REEL_FX = ['neon', 'matrix', 'rain', 'burn', 'glitch', 'waves', 'beams', 'clock'];
-const ESTADO_FX = ['matrix', 'burn', 'neon', 'waves'];
+const REEL_FX = ['storm', 'retro', 'fireworks', 'matrix', 'vortex', 'radar', 'aurora', 'spiral'];
+const ESTADO_FX = ['storm', 'retro', 'fireworks', 'radar'];
 const CLASICOS = ['neon', 'starfield', 'terminal', 'glitch', 'plasma', 'clock'];
-const NUEVOS = ['decrypt', 'rain', 'beams', 'slide', 'scatter', 'burn', 'matrix', 'waves', 'spotlights', 'wipe'];
+const NUEVOS = ['matrix', 'comet', 'vortex', 'aurora', 'laser', 'storm', 'spiral', 'fireworks', 'retro', 'radar'];
 const TEMAS_REEL = ['aero-night', 'obsidiana', 'ventura', 'big-sur', 'fluent', 'cupertino'];
 
 /** Número del efecto en la lista completa (core/src/fx/mod.rs): los clásicos van del 1 al 6. */
@@ -32,7 +32,7 @@ const useScenes = (formato: Formato): Record<string, SceneRender> => {
     return {
       ...comunes,
       clasicos: (_d, m) => <Efectos ids={CLASICOS} titular={t.clasicos} marcas={m} />,
-      nuevos: (_d, m) => <Efectos ids={NUEVOS} titular={t.nuevos} marcas={m} desde={6} />,
+      nuevos: (_d, m) => <EfectosNumerados ids={NUEVOS} titular={t.nuevos} marcas={m} />,
       temas: (_d, m) => <TemasRejilla marcas={m} />,
     };
   }
