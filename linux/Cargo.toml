@@ -11,3 +11,20 @@ path = "src/main.rs"
 
 [dependencies]
 ssfx-core = { path = "../core" }
+
+[features]
+default = ["ttfx"]
+ttfx = ["dep:ttfx", "dep:clap"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+fontdue = "0.9"
+ttfx = { git = "https://github.com/omacom/ttfx", tag = "v0.5.1", optional = true }
+clap = { version = "4", features = ["derive"], optional = true }
+
+[dev-dependencies]
+miniz_oxide = "0.8"
+
+[[example]]
+name = "shot"
