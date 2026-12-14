@@ -18,9 +18,11 @@ source=("LICENSE::https://raw.githubusercontent.com/thealejandro/screensaver-fx/
         "screensaver-fx-omarchy-$pkgver.tar.gz::$_rel/screensaver-fx-omarchy.tar.gz")
 source_x86_64=("screensaver-fx-$pkgver-x86_64::$_rel/screensaver-fx-linux-x86_64")
 source_aarch64=("screensaver-fx-$pkgver-aarch64::$_rel/screensaver-fx-linux-aarch64")
-sha256sums=('SKIP' 'SKIP' 'SKIP')
-sha256sums_x86_64=('SKIP')
-sha256sums_aarch64=('SKIP')
+sha256sums=('c4e5e6ce7ec25e72b896640d26306a72b8ef6495c6c3767d858340aa999cfbdd'
+            'cf32a2ff4c222f688e371eca36c2df1e72560a79f28b2724842428e008d87459'
+            '82d0a318b4e012927ea89f7d276d63df764e0ded51cb9cf3a10709b53d37902f')
+sha256sums_x86_64=('9c06e65c07ee533fc2ac27969349d67f9bd4762e16a5811a43ff9cb56e28fb4e')
+sha256sums_aarch64=('981630f358fe6b735b8084f587862e3d52810ed2a8b3ea143ad90c1b40c289b0')
 noextract=("screensaver-fx-omarchy-$pkgver.tar.gz")
 
 prepare() {

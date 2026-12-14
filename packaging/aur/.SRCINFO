@@ -15,12 +15,12 @@ pkgbase = screensaver-fx-bin
 	source = LICENSE::https://raw.githubusercontent.com/thealejandro/screensaver-fx/v0.2.0/LICENSE
 	source = THIRD-PARTY-0.2.0.md::https://github.com/thealejandro/screensaver-fx/releases/download/v0.2.0/THIRD-PARTY.md
 	source = screensaver-fx-omarchy-0.2.0.tar.gz::https://github.com/thealejandro/screensaver-fx/releases/download/v0.2.0/screensaver-fx-omarchy.tar.gz
-	sha256sums = SKIP
-	sha256sums = SKIP
-	sha256sums = SKIP
+	sha256sums = c4e5e6ce7ec25e72b896640d26306a72b8ef6495c6c3767d858340aa999cfbdd
+	sha256sums = cf32a2ff4c222f688e371eca36c2df1e72560a79f28b2724842428e008d87459
+	sha256sums = 82d0a318b4e012927ea89f7d276d63df764e0ded51cb9cf3a10709b53d37902f
 	source_x86_64 = screensaver-fx-0.2.0-x86_64::https://github.com/thealejandro/screensaver-fx/releases/download/v0.2.0/screensaver-fx-linux-x86_64
-	sha256sums_x86_64 = SKIP
+	sha256sums_x86_64 = 9c06e65c07ee533fc2ac27969349d67f9bd4762e16a5811a43ff9cb56e28fb4e
 	source_aarch64 = screensaver-fx-0.2.0-aarch64::https://github.com/thealejandro/screensaver-fx/releases/download/v0.2.0/screensaver-fx-linux-aarch64
-	sha256sums_aarch64 = SKIP
+	sha256sums_aarch64 = 981630f358fe6b735b8084f587862e3d52810ed2a8b3ea143ad90c1b40c289b0
 
 pkgname = screensaver-fx-bin
