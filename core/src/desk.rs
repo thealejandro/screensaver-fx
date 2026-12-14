@@ -30,6 +30,25 @@ impl Screen {
     }
 }
 
+/// Una pantalla ya dividida en celdas: su rectángulo en el escritorio (en las unidades que use
+/// quien llama) y cuántas columnas y filas de celdas caben. Para quien dibuja con su propia
+/// rejilla (p. ej. una capa de Wayland con texto) y no con el rasterizador del núcleo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CellScreen {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub cols: i32,
+    pub rows: i32,
+}
+
+impl CellScreen {
+    fn valid(&self) -> bool {
+        [self.x, self.y, self.w, self.h].iter().all(|v| v.is_finite()) && self.w > 0.0 && self.h > 0.0 && self.cols > 0 && self.rows > 0
+    }
+}
+
 /// Una pantalla vista por el motor: su rejilla y dónde cae el rótulo.
 #[derive(Clone, Copy, Debug)]
 pub struct View {
@@ -112,6 +131,33 @@ impl Desk {
         Desk::from_views(vec![View::new(s, layout, art_w, art_h)], 0)
     }
 
+    /// Escritorio de pantallas ya divididas en celdas (la celda mide `w/cols` x `h/rows`). Las no
+    /// válidas se ignoran; `me` indexa `screens`. Sin ninguna válida queda una pantalla de 1x1.
+    pub fn from_cells(screens: &[CellScreen], me: usize, art_w: i32, art_h: i32) -> Desk {
+        let mine = screens.get(me).copied().filter(CellScreen::valid);
+        let list: Vec<CellScreen> = screens.iter().copied().filter(CellScreen::valid).collect();
+        let me = mine.and_then(|m| list.iter().position(|s| *s == m)).unwrap_or(0);
+        let list = if list.is_empty() { vec![CellScreen { x: 0.0, y: 0.0, w: 1.0, h: 1.0, cols: 1, rows: 1 }] } else { list };
+        let views = list
+            .iter()
+            .map(|s| {
+                let (cols, rows) = (s.cols.clamp(1, 1000), s.rows.clamp(1, 500));
+                let (bw, bh) = (cols * CW as i32, rows * CH as i32);
+                let layout = Layout { cols, rows, buf_w: bw, buf_h: bh, dst_x: 0, dst_y: 0, dst_w: bw, dst_h: bh, scaled_down: false };
+                let screen = Screen { x: s.x, y: s.y, w: s.w, h: s.h, px_w: bw, px_h: bh };
+                View {
+                    screen,
+                    layout,
+                    x0: ((cols - art_w) / 2).max(0),
+                    y0: ((rows - art_h) / 2).max(0),
+                    cell: ((s.w / cols as f64).max(1e-3) as f32, (s.h / rows as f64).max(1e-3) as f32),
+                    origin: (s.x as f32, s.y as f32),
+                }
+            })
+            .collect();
+        Desk::from_views(views, me)
+    }
+
     fn from_views(views: Vec<View>, me: usize) -> Desk {
         let mut order: Vec<usize> = (0..views.len()).collect();
         order.sort_by(|&a, &b| {
@@ -177,6 +223,50 @@ mod tests {
         for (va, vb) in a.views.iter().zip(&b.views) {
             assert_eq!(va.to_world(3.0, 4.0), vb.to_world(3.0, 4.0));
         }
+    }
+
+    fn two_cells() -> Vec<CellScreen> {
+        vec![
+            CellScreen { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0, cols: 120, rows: 33 },
+            CellScreen { x: 1920.0, y: 100.0, w: 1280.0, h: 720.0, cols: 80, rows: 22 },
+        ]
+    }
+
+    #[test]
+    fn cells_desk_maps_cells_to_the_desk() {
+        let d = Desk::from_cells(&two_cells(), 1, 30, 10);
+        assert_eq!((d.views.len(), d.me, d.order.clone()), (2, 1, vec![0, 1]));
+        assert_eq!(d.bounds, (0.0, 0.0, 3200.0, 1080.0));
+        let v = d.views[1];
+        assert_eq!(v.cell, (16.0, 720.0 / 22.0));
+        assert_eq!((v.x0, v.y0), (25, 6));
+        for (cx, cy) in [(0, 0), (79, 21), (7, 3)] {
+            let (wx, wy) = v.to_world(cx as f32, cy as f32);
+            assert_eq!(v.to_cell(wx, wy), (cx, cy));
+        }
+        // La esquina de la celda 0,0 es el origen de la pantalla.
+        let (wx, wy) = v.to_world(-0.5, -0.5);
+        assert_eq!((wx, wy), (1920.0, 100.0));
+        // Todos los motores ven el mismo escritorio.
+        let a = Desk::from_cells(&two_cells(), 0, 30, 10);
+        assert_eq!((a.order.clone(), a.bounds, a.unit), (d.order.clone(), d.bounds, d.unit));
+    }
+
+    #[test]
+    fn cells_desk_ignores_invalid_screens() {
+        let mut s = two_cells();
+        s.insert(0, CellScreen { cols: 0, ..s[0] });
+        s.push(CellScreen { w: f64::NAN, ..s[1] });
+        s.push(CellScreen { rows: -4, ..s[1] });
+        let d = Desk::from_cells(&s, 2, 30, 10);
+        assert_eq!((d.views.len(), d.me), (2, 1));
+        // `me` inválido o fuera de rango: queda la primera válida.
+        assert_eq!(Desk::from_cells(&s, 0, 30, 10).me, 0);
+        assert_eq!(Desk::from_cells(&s, 99, 30, 10).me, 0);
+        let d = Desk::from_cells(&[], 3, 30, 10);
+        assert_eq!((d.views.len(), d.me), (1, 0));
+        let z = CellScreen { x: 0.0, y: 0.0, w: 0.0, h: -1.0, cols: 0, rows: 0 };
+        assert_eq!(Desk::from_cells(&[z], 0, 30, 10).views.len(), 1);
     }
 
     #[test]

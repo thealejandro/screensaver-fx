@@ -28,6 +28,19 @@ impl Art {
         Some(Art { w, h: lines.len() as i32, cells })
     }
 
+    /// El rótulo como texto de `h` líneas de `w` columnas (rellenas con espacios): `Art::parse`
+    /// lo devuelve idéntico.
+    pub fn to_text(&self) -> String {
+        let (w, h) = (self.w.max(0) as usize, self.h.max(0) as usize);
+        let mut rows = vec![vec![' '; w]; h];
+        for &(x, y, ch) in &self.cells {
+            if let Some(c) = rows.get_mut(y as usize).and_then(|r| r.get_mut(x as usize)) {
+                *c = ch;
+            }
+        }
+        rows.iter().map(|r| r.iter().collect::<String>()).collect::<Vec<_>>().join("\n")
+    }
+
     pub fn default_art() -> Art {
         Art::parse(&default_text()).expect("rótulo por defecto")
     }

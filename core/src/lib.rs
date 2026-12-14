@@ -15,8 +15,8 @@ pub mod rng;
 pub use config::{Banner, Config, Font, Lang, Screens, Size, ThemeSel};
 
 use art::Art;
-use color::{accent_palette, THEMES};
-use desk::{Desk, Screen};
+use color::{accent_palette, Rgb, THEMES};
+use desk::{CellScreen, Desk, Screen};
 use fx::{Ctx, Effect, EFFECTS};
 use grid::Grid;
 use raster::{Raster, CH, CW};
@@ -178,6 +178,39 @@ impl Engine {
         let layout = Layout { cols, rows, buf_w: bw, buf_h: bh, dst_x: 0, dst_y: 0, dst_w: bw, dst_h: bh, scaled_down: false };
         let desk = Desk::single(layout, art.w, art.h);
         Engine::build(cfg, art, desk, None, false)
+    }
+
+    /// Motor para pantallas ya divididas en celdas (`CellScreen`): no rasteriza, la rejilla se lee
+    /// con `grid()`. `screens` es el escritorio entero y `me` la pantalla de este motor; `cfg.screens`
+    /// se aplica igual que en `with_desk` (con `each` cada pantalla tiene su semilla, con `main` solo
+    /// anima `screens[0]`). Con los mismos `screens`, `cfg` y `t`, todos los motores coinciden.
+    pub fn for_cells(screens: &[CellScreen], me: usize, mut cfg: Config) -> Engine {
+        let mine = [screens.get(me).copied().unwrap_or(CellScreen { x: 0.0, y: 0.0, w: 1.0, h: 1.0, cols: 1, rows: 1 })];
+        let (screens, me, blank) = match cfg.screens {
+            _ if screens.len() < 2 || me >= screens.len() => (screens, me, false),
+            Screens::Span => (screens, me, false),
+            Screens::Each => {
+                cfg.seed ^= (me as u64 + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+                (&mine[..], 0, false)
+            }
+            Screens::Main => (&mine[..], 0, me != 0),
+        };
+        let art = Engine::art_for(&cfg);
+        let desk = Desk::from_cells(screens, me, art.w, art.h);
+        Engine::build(cfg, art, desk, None, blank)
+    }
+
+    /// Cambia la paleta (se ignora con menos de 2 colores). Con `theme=random` el siguiente ciclo
+    /// la sustituye por la de un tema sorteado.
+    pub fn set_palette(&mut self, pal: Vec<Rgb>) {
+        if pal.len() >= 2 {
+            self.ctx.pal = pal;
+        }
+    }
+
+    /// Texto del rótulo que está usando el motor (el de `Art::to_text`).
+    pub fn banner_text(&self) -> String {
+        self.ctx.art.to_text()
     }
 
     fn art_for(cfg: &Config) -> Art {

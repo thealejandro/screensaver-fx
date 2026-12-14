@@ -737,3 +737,152 @@ fn calm_mode_is_the_same_animation_at_half_speed() {
         assert!(calm.pixels() == normal.pixels(), "fotograma {frame} distinto");
     }
 }
+
+// ---- Rejillas de celdas (overlay Linux con varios monitores) ----
+
+use ssfx_core::desk::CellScreen;
+
+fn two_cell_screens() -> [CellScreen; 2] {
+    [CellScreen { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0, cols: 137, rows: 33 }, CellScreen { x: 1920.0, y: 0.0, w: 1280.0, h: 720.0, cols: 90, rows: 24 }]
+}
+
+fn lit(e: &Engine) -> usize {
+    e.grid().cells.iter().filter(|c| c.ch != ' ').count()
+}
+
+#[test]
+fn cells_two_screens_same_seed_same_effects() {
+    let s = two_cell_screens();
+    let mut a = Engine::for_cells(&s, 0, cfg("effects=all", 11));
+    let mut b = Engine::for_cells(&s, 1, cfg("effects=all", 11));
+    assert!(a.pixels().is_empty() && b.pixels().is_empty());
+    assert_eq!((a.grid().cols, a.grid().rows, b.grid().cols, b.grid().rows), (137, 33, 90, 24));
+    let mut seen = std::collections::BTreeSet::new();
+    for i in 1..=2000 {
+        let t = i as f64 / 60.0;
+        a.tick(t, NOW);
+        b.tick(t, NOW);
+        assert_eq!(a.current_effect(), b.current_effect(), "t={t}");
+        seen.extend(a.current_effect());
+    }
+    assert!(seen.len() >= 3, "{seen:?}");
+}
+
+#[test]
+fn cells_relay_paints_on_both_screens() {
+    let s = two_cell_screens();
+    let mut e = [Engine::for_cells(&s, 0, cfg("effects=relay", 3)), Engine::for_cells(&s, 1, cfg("effects=relay", 3))];
+    let mut max = [0usize; 2];
+    for i in 1..=60 * 14 {
+        for (k, en) in e.iter_mut().enumerate() {
+            en.tick(i as f64 / 60.0, NOW);
+            max[k] = max[k].max(lit(en));
+        }
+    }
+    assert!(max[0] > 0 && max[1] > 0, "{max:?}");
+}
+
+#[test]
+fn cells_each_and_main_modes() {
+    let s = two_cell_screens();
+    let mut m1 = Engine::for_cells(&s, 1, cfg("effects=all\nscreens=main", 5));
+    let mut m0 = Engine::for_cells(&s, 0, cfg("effects=all\nscreens=main", 5));
+    let mut main_lit = 0;
+    for i in 1..=600 {
+        m1.tick(i as f64 / 60.0, NOW);
+        m0.tick(i as f64 / 60.0, NOW);
+        main_lit += lit(&m0);
+    }
+    assert_eq!(lit(&m1), 0);
+    assert!(main_lit > 0, "la principal sí anima");
+    let mut e0 = Engine::for_cells(&s, 0, cfg("effects=all\nscreens=each", 5));
+    let mut e1 = Engine::for_cells(&s, 1, cfg("effects=all\nscreens=each", 5));
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    for i in 1..=60 * 60 {
+        let t = i as f64 / 60.0;
+        e0.tick(t, NOW);
+        e1.tick(t, NOW);
+        if a.last() != Some(&e0.current_effect()) {
+            a.push(e0.current_effect());
+        }
+        if b.last() != Some(&e1.current_effect()) {
+            b.push(e1.current_effect());
+        }
+    }
+    assert_ne!(a, b, "con screens=each cada pantalla lleva su orden");
+}
+
+#[test]
+fn cells_degenerate_sizes_do_not_panic() {
+    let bad = [
+        CellScreen { x: 0.0, y: 0.0, w: 0.0, h: 0.0, cols: 0, rows: 0 },
+        CellScreen { x: f64::NAN, y: 0.0, w: 100.0, h: 100.0, cols: 10, rows: 10 },
+        CellScreen { x: 0.0, y: 0.0, w: -5.0, h: 100.0, cols: -3, rows: -1 },
+        CellScreen { x: 0.0, y: 0.0, w: 100.0, h: 100.0, cols: 1, rows: 1 },
+        CellScreen { x: 0.0, y: 0.0, w: 100.0, h: 100.0, cols: 100_000, rows: 100_000 },
+    ];
+    for me in [0, 1, 2, 3, 4, 99] {
+        let mut e = Engine::for_cells(&bad, me, cfg("effects=all", 1));
+        for i in 1..=900 {
+            e.tick(i as f64 / 30.0, NOW);
+        }
+    }
+    let mut e = Engine::for_cells(&[], 0, cfg("effects=all", 1));
+    for i in 1..=300 {
+        e.tick(i as f64 / 30.0, NOW);
+    }
+    assert_eq!((e.grid().cols, e.grid().rows), (1, 1));
+}
+
+#[test]
+fn banner_text_round_trips_through_art() {
+    for ini in ["banner=default", "banner=text\ntitle=Hola\nsubtitle=mundo", "banner=text\ntitle=Ñandú\nfont=pixel"] {
+        let e = Engine::for_cells(&two_cell_screens(), 0, cfg(ini, 1));
+        let text = e.banner_text();
+        let art = Art::parse(&text).expect("el rótulo se vuelve a leer");
+        assert_eq!(art.to_text(), text, "{ini}");
+        let orig = Art::default_art_with(ssfx_core::Font::Block);
+        if ini == "banner=default" {
+            assert_eq!((art.w, art.h, &art.cells), (orig.w, orig.h, &orig.cells));
+        }
+    }
+    let a = Art::from_text("HOLA", "mundo").unwrap();
+    let b = Art::parse(&a.to_text()).unwrap();
+    assert_eq!((a.w, a.h, a.cells), (b.w, b.h, b.cells));
+}
+
+#[test]
+fn set_palette_recolors_and_ignores_short_lists() {
+    let mut e = Engine::for_cells(&two_cell_screens(), 0, cfg("effects=neon\ntheme=auto", 2));
+    e.set_palette(vec![Rgb(255, 0, 0), Rgb(250, 10, 10)]);
+    let mut colors = std::collections::BTreeSet::new();
+    for i in 1..=120 {
+        e.tick(i as f64 / 60.0, NOW);
+        colors.extend(e.grid().cells.iter().filter(|c| c.ch != ' ').map(|c| c.fg));
+    }
+    assert!(!colors.is_empty());
+    let mut f = Engine::for_cells(&two_cell_screens(), 0, cfg("effects=neon\ntheme=auto", 2));
+    let mut g = Engine::for_cells(&two_cell_screens(), 0, cfg("effects=neon\ntheme=auto", 2));
+    g.set_palette(vec![Rgb(1, 2, 3)]);
+    g.set_palette(vec![]);
+    for i in 1..=120 {
+        f.tick(i as f64 / 60.0, NOW);
+        g.tick(i as f64 / 60.0, NOW);
+    }
+    assert_eq!(f.grid().cells, g.grid().cells);
+}
+
+#[test]
+fn for_terminal_is_unchanged() {
+    let mut e = Engine::for_terminal(137, 33, cfg("effects=all", 7));
+    assert_eq!((e.grid().cols, e.grid().rows), (137, 33));
+    assert!(e.pixels().is_empty());
+    let mut n = 0;
+    for i in 1..=600 {
+        e.tick(i as f64 / 60.0, NOW);
+        n += lit(&e);
+    }
+    assert!(n > 0);
+    let _ = Engine::for_terminal(0, -5, cfg("effects=all", 7));
+    let _ = Engine::for_terminal(1_000_000, 1_000_000, cfg("effects=all", 7));
+}
