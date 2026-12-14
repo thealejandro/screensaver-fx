@@ -4,11 +4,33 @@
 //! Uso:  screensaver-fx [efecto] [--seconds N] [--loop] [--no-restore-cursor]
 //!       screensaver-fx --list | --palette | --banner [título] [subtítulo] | --version
 //!       screensaver-fx --write-banner [título] [subtítulo]
+//! Solo Linux: --wayland (overlay con animaciones propias y de Omarchy), --headless, --probe,
+//! --list-omarchy, --set clave=valor, --get clave, --licenses.
 
+#[cfg(target_os = "linux")]
+mod cells;
+#[cfg(target_os = "linux")]
+mod director;
+#[cfg(target_os = "linux")]
+mod glyph;
+#[cfg(target_os = "linux")]
+mod headless;
+#[cfg(target_os = "linux")]
+mod session;
+#[cfg(target_os = "linux")]
+mod settings;
+#[cfg(target_os = "linux")]
+mod shm;
 #[cfg(unix)]
 mod sys;
 #[cfg(unix)]
 mod term;
+#[cfg(target_os = "linux")]
+mod tte;
+#[cfg(all(target_os = "linux", feature = "ttfx"))]
+mod vt;
+#[cfg(target_os = "linux")]
+mod wayland;
 
 use ssfx_core::art::{banner_text_with, default_text_with};
 use ssfx_core::color::{accent_palette, build_palette, Rgb, THEMES};
@@ -40,8 +62,24 @@ Opciones:
   --font F               letra de --banner: block, shadow, outline o pixel
   --no-restore-cursor    deja el cursor oculto al terminar (lo usa el salvapantallas)
 
+Solo Linux:
+  screensaver-fx --wayland           overlay a pantalla completa en todas las salidas (wlr-layer-shell);
+                                     se cierra con una tecla, el ratón, un toque o SIGTERM
+  screensaver-fx omarchy:<id>        con --wayland o --headless, solo ese efecto de Omarchy
+  screensaver-fx --list-omarchy      efectos de Omarchy (ttfx), uno por línea
+  screensaver-fx --probe             0 si el compositor ofrece lo necesario, 3 si no, 4 sin sesión
+  screensaver-fx --set k=v | --get k lee o cambia config.ini (own, omarchy, tint y las demás)
+  screensaver-fx --licenses          licencias de lo que se enlaza
+  --source own|omarchy|mix           fuente de los efectos (mix: el reparto de own=)
+  --namespace N                      namespace de la capa (por defecto org.omarchy.screensaver)
+  --stop-tag RUTA                    sin efecto: deja RUTA en la línea de órdenes para que
+                                     el pkill de Omarchy cierre este proceso
+  --headless [--frames N] [--cols N] [--rows N] [--dump]
+                                     sin pantalla: comprueba un reparto y cuenta celdas
+
 Configuración: ~/.config/screensaver-fx/config.ini (banner, title, subtitle, font, theme,
-effects, lang, calm=1 para el modo calma). Sin ella usa el rótulo y los colores del tema de Omarchy.
+effects, lang, calm=1 para el modo calma; en Linux own=35 % de ciclos propios, omarchy=all|none|lista, tint=50 % de
+ciclos de Omarchy con los colores del tema). Sin ella usa el rótulo y los colores del tema de Omarchy.
 ";
 
 #[derive(Debug, Default, PartialEq)]
@@ -53,8 +91,28 @@ struct Args {
     font: Option<String>,
     /// --list, --palette, --banner, --help o --version.
     command: Option<String>,
-    /// Título y subtítulo de --banner.
+    /// Título y subtítulo de --banner, o la pareja de --set y --get.
     words: Vec<String>,
+    wayland: bool,
+    headless: bool,
+    dump: bool,
+    frames: Option<u64>,
+    cols: Option<u32>,
+    rows: Option<u32>,
+    source: Option<String>,
+    namespace: Option<String>,
+    /// --stop-tag: solo está para quedar en la línea de órdenes.
+    stop_tag: Option<String>,
+}
+
+impl Args {
+    /// ¿Pide algo que solo existe en Linux?
+    #[cfg(not(target_os = "linux"))]
+    fn linux_only(&self) -> bool {
+        let cmd = matches!(self.command.as_deref(), Some("probe" | "list-omarchy" | "set" | "get" | "licenses"));
+        let used = (&self.frames, &self.cols, &self.rows, &self.source, &self.namespace, &self.stop_tag);
+        cmd || self.wayland || self.headless || self.dump || used != (&None, &None, &None, &None, &None, &None) || self.effect.as_deref().is_some_and(|e| e.starts_with("omarchy:"))
+    }
 }
 
 fn parse_args(argv: &[String]) -> Result<Args, String> {
@@ -63,7 +121,26 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "-h" => a.command = Some("help".to_string()),
-            "--list" | "--palette" | "--banner" | "--write-banner" | "--help" | "--version" => a.command = Some(arg[2..].to_string()),
+            "--list" | "--palette" | "--banner" | "--write-banner" | "--help" | "--version" | "--probe" | "--list-omarchy" | "--licenses" => a.command = Some(arg[2..].to_string()),
+            "--set" | "--get" => {
+                a.command = Some(arg[2..].to_string());
+                a.words.push(it.next().ok_or(format!("{arg} necesita un valor"))?.clone());
+            }
+            "--wayland" => a.wayland = true,
+            "--headless" => a.headless = true,
+            "--dump" => a.dump = true,
+            "--frames" | "--cols" | "--rows" => {
+                let v = it.next().ok_or(format!("{arg} necesita un número"))?;
+                let n = v.parse::<u32>().ok().filter(|n| *n > 0).ok_or(format!("{arg}: «{v}» no es un número válido"))?;
+                match arg.as_str() {
+                    "--frames" => a.frames = Some(u64::from(n)),
+                    "--cols" => a.cols = Some(n.min(1000)),
+                    _ => a.rows = Some(n.min(500)),
+                }
+            }
+            "--source" => a.source = Some(it.next().ok_or("--source necesita own, omarchy o mix")?.clone()),
+            "--namespace" => a.namespace = Some(it.next().ok_or("--namespace necesita un valor")?.clone()),
+            "--stop-tag" => a.stop_tag = Some(it.next().ok_or("--stop-tag necesita una ruta")?.clone()),
             "--loop" => a.looping = true,
             "--no-restore-cursor" => a.keep_cursor_hidden = true,
             "--seconds" => {
@@ -259,6 +336,14 @@ fn fail(msg: &str) -> ! {
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let args = parse_args(&argv).unwrap_or_else(|e| fail(&e));
+    #[cfg(target_os = "linux")]
+    if let Some(code) = session::handle(&args) {
+        std::process::exit(code);
+    }
+    #[cfg(not(target_os = "linux"))]
+    if args.linux_only() {
+        fail("esa opción solo existe en Linux");
+    }
     let cfg = load_config(seed());
     match args.command.as_deref() {
         Some("help") => print!("{HELP}"),
@@ -292,6 +377,9 @@ fn main() {
         }
         _ => {
             if let Some(name) = &args.effect {
+                if name.starts_with("omarchy:") {
+                    fail("omarchy:<id> necesita --wayland o --headless");
+                }
                 if fx_index(name).is_none() {
                     let all: Vec<&str> = EFFECTS.iter().map(|f| f.id_str()).collect();
                     fail(&format!("efecto desconocido: {name}. Disponibles: {}", all.join(", ")));
