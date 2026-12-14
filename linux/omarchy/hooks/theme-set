@@ -1,0 +1,9 @@
+#!/bin/bash
+# Screensaver FX · hook theme-set de Omarchy (se instala como theme-set.d/screensaver-fx).
+# Hecho por thealejandro · XACode · https://github.com/thealejandro/screensaver-fx
+# Los colores del tema se leen en cada lanzamiento. Solo se avisa a un overlay que ya esté en marcha
+# si esta versión sabe recargar con SIGUSR1; si no, se deja como está (esa señal lo cerraría).
+fx=$(command -v screensaver-fx 2>/dev/null) || exit 0
+"$fx" --help 2>/dev/null | grep -q 'SIGUSR1' || exit 0
+pkill -USR1 -f 'screensaver-fx --wayland' 2>/dev/null
+exit 0

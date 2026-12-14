@@ -1,0 +1,713 @@
+#!/bin/bash
+# Screensaver FX · integración con Omarchy 4.6.
+# Hecho por thealejandro · XACode · https://github.com/thealejandro/screensaver-fx
+#
+# Uso: screensaver-fx-omarchy <orden> [opciones]
+#   enable [--fix-path|--no-fix-path] [--quiet]   instala la integración (se puede repetir sin riesgo)
+#   disable [--purge] [--quiet]                   la quita; --purge borra también la configuración
+#   status                                        qué está activo (solo lectura)
+#   check [--quiet] [--notify]                    comprueba que todo encaja con esta versión de Omarchy
+#   settings                                      ajustes con gum
+#   try                                           lanza ahora el salvapantallas (como «force»)
+#
+# No toca nada bajo /usr. Todo vive en ~/.local/share/screensaver-fx, ~/.local/state/screensaver-fx,
+# ~/.config/omarchy (hooks y menú), ~/.config/uwsm/env.d y, si hace falta, un enlace en ~/.local/bin.
+
+# ---------- idioma, texto y avisos ----------
+lang_es() {
+  local l=
+  read -r l _ 2>/dev/null <"${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/language" || true
+  l=${l:-${SCREENSAVER_FX_LANG:-${LC_ALL:-${LC_TIME:-${LANG:-}}}}}
+  l=${l,,}
+  [[ ${l:0:2} == es ]]
+}
+# m "texto en español" "text in English"
+m() { if lang_es; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+
+QUIET=0
+say() { ((QUIET)) || printf '%s\n' "$*"; }
+err() { printf 'screensaver-fx: %s\n' "$*" >&2; }
+FOOTER="Screensaver FX · $(m "Hecho por" "Made by") thealejandro · XACode"
+GLYPH=$'\U000F0379'
+
+notify() { # notify "cuerpo"
+  command -v omarchy-notification-send >/dev/null 2>&1 || return 0
+  omarchy-notification-send -g "$GLYPH" "Screensaver FX" "$1" >/dev/null 2>&1 || true
+}
+
+# ---------- rutas ----------
+HERE=$(dirname "$(realpath -- "$0")")
+SHARE="${XDG_DATA_HOME:-$HOME/.local/share}/screensaver-fx"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/screensaver-fx"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/screensaver-fx"
+OMA="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy"
+MENU="$OMA/extensions/omarchy-menu.jsonc"
+ENVD="${XDG_CONFIG_HOME:-$HOME/.config}/uwsm/env.d/60-screensaver-fx"
+LINK="$HOME/.local/bin/omarchy-launch-screensaver"
+QML=${SSFX_QML:-/usr/share/omarchy/shell/plugins/services/idle/Service.qml}
+LOCKSCRIPT=${SSFX_LOCK:-$(command -v omarchy-system-lock 2>/dev/null || echo /usr/bin/omarchy-system-lock)}
+REPO=https://github.com/thealejandro/screensaver-fx
+MARK_BEGIN='// >>> screensaver-fx >>>'
+MARK_END='// <<< screensaver-fx <<<'
+
+# Dónde están los archivos de la integración: junto a este script o en el paquete.
+SRC=
+for d in "$HERE" /usr/share/screensaver-fx/omarchy; do
+  [[ -f $d/shim/omarchy-launch-screensaver ]] && { SRC=$d; break; }
+done
+
+find_fx() {
+  local c
+  c=$(command -v screensaver-fx 2>/dev/null || true)
+  [[ -z $c && -x $HOME/.local/bin/screensaver-fx ]] && c=$HOME/.local/bin/screensaver-fx
+  printf '%s' "$c"
+}
+
+# Siguiente omarchy-launch-screensaver del PATH que no sea el nuestro.
+real_launcher() {
+  local d c IFS=:
+  for d in $PATH; do
+    c="${d:-.}/omarchy-launch-screensaver"
+    [[ -f $c && -x $c ]] || continue
+    grep -qs 'screensaver-fx' "$c" && continue
+    printf '%s' "$c"
+    return 0
+  done
+  [[ -x /usr/bin/omarchy-launch-screensaver ]] && printf '%s' /usr/bin/omarchy-launch-screensaver
+  return 0
+}
+
+# Ruta del binario de Omarchy según la línea exec del lanzador real.
+upstream_of() {
+  sed -n 's/^exec[[:space:]]\{1,\}\(\/[^[:space:]]*\).*/\1/p' -- "$1" 2>/dev/null | head -1
+}
+
+# PATH de un shell de login (SSFX_LOGIN_PATH solo para las pruebas).
+login_path() {
+  if [[ -n ${SSFX_LOGIN_PATH:-} ]]; then
+    printf '%s' "$SSFX_LOGIN_PATH"
+  else
+    timeout 10 bash -lc 'printf "%s" "$PATH"' 2>/dev/null | tail -1
+  fi
+}
+
+# Lo que resolvería un shell de login para omarchy-launch-screensaver.
+resolved() {
+  local d IFS=:
+  for d in $(login_path); do
+    if [[ -f $d/omarchy-launch-screensaver && -x $d/omarchy-launch-screensaver ]]; then
+      printf '%s' "$d/omarchy-launch-screensaver"
+      return 0
+    fi
+  done
+  return 0
+}
+
+# ¿Va ~/.local/bin antes que el directorio del lanzador de Omarchy en el PATH de login?
+local_first() {
+  local real rd d i=0 li='' ri='' IFS=:
+  real=$(real_launcher)
+  rd=$(dirname -- "${real:-/usr/bin/x}")
+  for d in $(login_path); do
+    i=$((i + 1))
+    [[ $d == "$HOME/.local/bin" && -z $li ]] && li=$i
+    [[ $d == "$rd" && -z $ri ]] && ri=$i
+  done
+  [[ -n $li ]] && { [[ -z $ri ]] || ((li < ri)); }
+}
+
+# ¿Podemos escribir el enlace en ~/.local/bin sin pisar nada ajeno?
+link_free() {
+  if [[ -L $LINK ]]; then [[ $(readlink -- "$LINK") == *screensaver-fx/shim* ]]
+  elif [[ -e $LINK ]]; then grep -qs 'screensaver-fx' "$LINK"
+  else return 0
+  fi
+}
+
+same_file() { [[ -e $1 && -e $2 && $(realpath -- "$1") == "$(realpath -- "$2")" ]]; }
+
+# Sello: igual que el del lanzador (hora y tamaño del lanzador real, Service.qml y omarchy-system-lock).
+stamp_now() {
+  local real f out=
+  real=$(real_launcher)
+  for f in "$real" "$QML" "$LOCKSCRIPT"; do
+    out+="$(stat -c '%Y %s' -- "$f" 2>/dev/null || echo -)"$'\n'
+  done
+  printf '%s' "${out%$'\n'}"
+}
+
+# Borra directorios vacíos hacia arriba, sin pasar de los que son del usuario.
+prune() {
+  local d=$1
+  while [[ -d $d ]]; do
+    case $d in
+      "$HOME" | "$HOME/.config" | "$HOME/.local" | "$HOME/.local/share" | "$HOME/.local/state" | "$HOME/.local/bin" | "$OMA" | "${XDG_CONFIG_HOME:-$HOME/.config}" | "${XDG_DATA_HOME:-$HOME/.local/share}" | "${XDG_STATE_HOME:-$HOME/.local/state}") return 0 ;;
+    esac
+    rmdir -- "$d" 2>/dev/null || return 0
+    d=$(dirname "$d")
+  done
+}
+
+mode() { # 46 si hay un lanzador real que hace exec de un binario de Omarchy; si no, legacy
+  local real up
+  real=$(real_launcher)
+  up=$([[ -n $real ]] && upstream_of "$real")
+  if [[ -n $up && -x $up ]]; then echo 46; else echo legacy; fi
+}
+
+# ---------- menú ----------
+menu_block() {
+  local es=0 sh='$HOME/.local/share/screensaver-fx/screensaver-fx-omarchy' dis='$HOME/.local/state/screensaver-fx/disabled'
+  lang_es && es=1
+  l() { if ((es)); then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+  local p=appearance.branding.screensaver.fx
+  printf '  %s\n' "$MARK_BEGIN"
+  printf '  // lang=%s\n' "$( ((es)) && echo es || echo en)"
+  printf '  "%s": {"icon":"%s","label":"Screensaver FX","description":"%s"},\n' "$p" "$GLYPH" "$(l "Animaciones y ajustes" "Animations and settings")"
+  printf '  "%s.try": {"icon":"󰐊","label":"%s","action":"\\"%s\\" try"},\n' "$p" "$(l "Probar ahora" "Try now")" "$sh"
+  printf '  "%s.settings": {"icon":"󰒓","label":"%s","action":"omarchy-launch-floating-terminal-with-presentation \\"%s\\" settings"},\n' "$p" "$(l "Ajustes" "Settings")" "$sh"
+  printf '  "%s.on": {"icon":"󰔡","label":"%s","when":"[[ -e \\"%s\\" ]]","action":"rm -f \\"%s\\""},\n' "$p" "$(l "Activar" "Turn on")" "$dis" "$dis"
+  printf '  "%s.off": {"icon":"󰔢","label":"%s","when":"[[ ! -e \\"%s\\" ]]","action":"mkdir -p \\"$(dirname \\"%s\\")\\" && touch \\"%s\\""},\n' "$p" "$(l "Desactivar" "Turn off")" "$dis" "$dis" "$dis"
+  printf '  "%s.about": {"icon":"󰋽","label":"%s","action":"xdg-open %s"},\n' "$p" "$(l "Hecho por thealejandro" "Made by thealejandro")" "$REPO"
+  printf '  %s\n' "$MARK_END"
+}
+
+menu_has_block() { grep -qs "^[[:space:]]*$MARK_BEGIN" "$MENU" 2>/dev/null; }
+menu_strip() { sed "/^[[:space:]]*\/\/ >>> screensaver-fx >>>/,/^[[:space:]]*\/\/ <<< screensaver-fx <<</d"; }
+
+# Pone (o renueva) nuestro bloque antes de la última «}». Idempotente.
+menu_install() {
+  local old new tmp
+  mkdir -p "$(dirname "$MENU")"
+  if [[ ! -f $MENU ]]; then
+    { printf '{\n'; menu_block; printf '}\n'; } >"$MENU"
+    return 0
+  fi
+  old=$(<"$MENU")
+  if [[ $old != *"}"* ]]; then
+    err "$(m "$MENU no tiene el formato esperado (falta «}»); no se toca el menú." "$MENU is not in the expected format (no closing brace); the menu is left alone.")"
+    return 1
+  fi
+  tmp=$(mktemp)
+  menu_strip <"$MENU" >"$tmp"
+  # Si lo último que hay antes de la «}» final es una entrada sin coma, se la añade.
+  BLOCK=$(menu_block) awk '
+    { line[NR] = $0 }
+    END {
+      block = ENVIRON["BLOCK"]
+      last = 0; sig = 0
+      for (i = 1; i <= NR; i++) if (line[i] ~ /}/ && line[i] !~ /^[ \t]*\/\//) last = i
+      for (i = 1; i < last; i++) if (line[i] !~ /^[ \t]*\/\// && line[i] !~ /^[ \t]*$/) sig = i
+      # La «}» final puede llevar texto delante en su línea: se parte ahí.
+      pre = line[last]; sub(/}[^}]*$/, "", pre)
+      post = line[last]; sub(/^.*}/, "}", post)
+      if (pre ~ /[^ \t]/) { sig = last; line[last] = pre }
+      for (i = 1; i < last; i++) {
+        s = line[i]
+        if (i == sig && s !~ /[{,][ \t]*$/ ) s = s ","
+        print s
+      }
+      if (pre ~ /[^ \t]/) { s = pre; if (s !~ /[{,][ \t]*$/) s = s ","; print s }
+      print block
+      print post
+      for (i = last + 1; i <= NR; i++) print line[i]
+    }' "$tmp" >"$tmp.new"
+  new=$(<"$tmp.new")
+  if [[ $new == "$old" ]]; then
+    rm -f "$tmp" "$tmp.new"
+    return 0
+  fi
+  [[ -e $MENU.bak-screensaver-fx ]] || cp -p -- "$MENU" "$MENU.bak-screensaver-fx"
+  cat "$tmp.new" >"$MENU"
+  rm -f "$tmp" "$tmp.new"
+}
+
+menu_remove() {
+  [[ -f $MENU ]] || return 0
+  local tmp sig
+  tmp=$(mktemp)
+  menu_strip <"$MENU" >"$tmp"
+  if cmp -s "$tmp" "$MENU"; then
+    rm -f "$tmp"
+  else
+    cat "$tmp" >"$MENU"
+    rm -f "$tmp"
+  fi
+  if [[ -f $MENU.bak-screensaver-fx ]] && cmp -s "$MENU" "$MENU.bak-screensaver-fx"; then
+    rm -f "$MENU.bak-screensaver-fx"
+  elif [[ ! -f $MENU.bak-screensaver-fx ]]; then
+    # Lo creó enable y ya no tiene nada más que las llaves y los comentarios de siempre: se quita.
+    sig=$(sed '/^[[:space:]]*\/\//d' "$MENU" | tr -d ' \t\n')
+    [[ $sig == '{}' ]] && ! grep -q 'Extend the Quickshell' "$MENU" && rm -f "$MENU"
+  fi
+  prune "$(dirname "$MENU")"
+}
+
+menu_lang() { sed -n 's/^[[:space:]]*\/\/ lang=\(..\).*/\1/p' "$MENU" 2>/dev/null | head -1; }
+
+# ---------- hooks ----------
+hook_install() { # hook_install <tipo> <archivo>  (se instala como screensaver-fx)
+  local type=$1 file=$2 tmp
+  tmp=$(mktemp -d)
+  install -m 755 "$file" "$tmp/screensaver-fx"
+  if command -v omarchy >/dev/null 2>&1; then
+    omarchy hook install "$type" "$tmp/screensaver-fx" >/dev/null || err "$(m "no se pudo instalar el hook $type" "could not install the $type hook")"
+  else
+    mkdir -p "$OMA/hooks/$type.d"
+    install -m 755 "$tmp/screensaver-fx" "$OMA/hooks/$type.d/screensaver-fx"
+  fi
+  rm -rf "$tmp"
+}
+
+hook_remove() {
+  local f
+  for f in "$OMA/hooks/post-update.d/screensaver-fx" "$OMA/hooks/theme-set.d/screensaver-fx"; do
+    if [[ -f $f ]] && grep -qs 'screensaver-fx' "$f"; then
+      rm -f "$f"
+      prune "$(dirname "$f")"
+    fi
+  done
+  prune "$OMA/hooks"
+}
+
+# ---------- restos de la versión anterior ----------
+legacy_files() { # imprime las rutas de envoltorios viejos que llevan nuestra marca
+  local f
+  for f in "$HOME/.local/bin/ttfx" "$HOME/.local/bin/omarchy-screensaver" "$OMA/hooks/post-update.d/screensaver-fx-check"; do
+    [[ -f $f && ! -L $f ]] && grep -qs 'thealejandro/screensaver-fx\|screensaver-fx-check' "$f" && echo "$f"
+  done
+  return 0
+}
+
+legacy_remove() {
+  local f
+  while IFS= read -r f; do
+    [[ -n $f ]] || continue
+    rm -f -- "$f"
+    prune "$(dirname "$f")"
+  done < <(legacy_files)
+  return 0
+}
+
+put() { # put <origen> <destino>: no pisa archivos ajenos sin guardarlos
+  local src=$1 dst=$2
+  mkdir -p "$(dirname "$dst")"
+  if [[ -L $dst ]]; then
+    rm "$dst"
+  elif [[ -e $dst ]] && ! grep -qs 'screensaver-fx' "$dst"; then
+    mv "$dst" "$dst.bak-$(date +%Y%m%d-%H%M%S)"
+  fi
+  install -m 755 "$src" "$dst"
+}
+
+# ---------- comprobación ----------
+CHECKLOG="$STATE/check.log"
+problems=()
+warn() { problems+=("$1"); }
+
+do_check() {
+  problems=()
+  local fx real up pat line cmdline res rc src f md
+  fx=$(find_fx)
+  if [[ $(mode) == legacy ]]; then
+    f="$SHARE/legacy/screensaver-check.sh"
+    [[ -f $f ]] || f="${SRC:-$HERE}/legacy/screensaver-check.sh"
+    if [[ -f $f ]]; then
+      if ((QUIET)); then bash "$f" >/dev/null 2>&1 || true; else bash "$f" || true; fi
+    fi
+    return 0
+  fi
+
+  real=$(real_launcher)
+  if [[ -z $real ]]; then
+    warn "$(m "No se encuentra omarchy-launch-screensaver de Omarchy." "Omarchy's omarchy-launch-screensaver was not found.")"
+  else
+    up=$(upstream_of "$real")
+    if [[ -z $up || ! -x $up ]]; then
+      warn "$(m "El lanzador de Omarchy ($real) ya no hace exec de un binario conocido." "The Omarchy launcher ($real) no longer execs a known binary.")"
+    fi
+  fi
+
+  # El pkill de la inactividad y del bloqueo tiene que casar con nuestro proceso.
+  cmdline="screensaver-fx --wayland --stop-tag ${up:-/usr/lib/omarchy-screensaver/omarchy-screensaver}"
+  if [[ ! -f $QML ]]; then
+    warn "$(m "No se encuentra Service.qml de la inactividad ($QML)." "The idle Service.qml was not found ($QML).")"
+  else
+    pat=$(sed -n 's/.*"pkill",[[:space:]]*"-f",[[:space:]]*"\([^"]*\)".*/\1/p' "$QML" | head -1)
+    if [[ -z $pat ]]; then
+      warn "$(m "Service.qml ya no cierra el salvapantallas con pkill -f: revisar cómo se cierra." "Service.qml no longer closes the screensaver with pkill -f: check how it is closed.")"
+    elif ! grep -qE -- "$pat" <<<"$cmdline"; then
+      warn "$(m "El patrón de Service.qml ($pat) no casa con el proceso de Screensaver FX." "The Service.qml pattern ($pat) does not match the Screensaver FX process.")"
+    fi
+  fi
+  if [[ ! -f $LOCKSCRIPT ]]; then
+    warn "$(m "No se encuentra omarchy-system-lock ($LOCKSCRIPT)." "omarchy-system-lock was not found ($LOCKSCRIPT).")"
+  else
+    pat=$(sed -n "s/^screensaver='\(.*\)'\$/\1/p" "$LOCKSCRIPT" | head -1)
+    if [[ -z $pat ]]; then
+      warn "$(m "omarchy-system-lock ya no define el patrón del salvapantallas: revisar cómo cierra." "omarchy-system-lock no longer defines the screensaver pattern: check how it closes.")"
+    elif ! grep -qE -- "$pat" <<<"$cmdline"; then
+      warn "$(m "El patrón de omarchy-system-lock ($pat) no casa con el proceso de Screensaver FX." "The omarchy-system-lock pattern ($pat) does not match the Screensaver FX process.")"
+    fi
+  fi
+
+  # El PATH tiene que resolver al lanzador propio (o estar pendiente de un nuevo login).
+  res=$(resolved)
+  if [[ -z $res ]] || ! same_file "$res" "$SHARE/shim/omarchy-launch-screensaver"; then
+    if [[ -f $ENVD ]] && grep -qs 'screensaver-fx/shim' "$ENVD"; then
+      say "$(m "  nota: el PATH cambia en el próximo inicio de sesión ($ENVD)." "  note: the PATH changes at the next login ($ENVD).")"
+    else
+      warn "$(m "El PATH resuelve omarchy-launch-screensaver a «${res:-nada}» y no al lanzador de Screensaver FX." "The PATH resolves omarchy-launch-screensaver to «${res:-nothing}», not to the Screensaver FX launcher.")"
+    fi
+  fi
+
+  # El binario y sus fuentes.
+  if [[ -z $fx || ! -x $fx ]]; then
+    warn "$(m "Falta el binario screensaver-fx." "The screensaver-fx binary is missing.")"
+  elif ! "$fx" --help 2>/dev/null | grep -q -- '--wayland'; then
+    warn "$(m "Este screensaver-fx es anterior al overlay de Wayland (actualiza el binario)." "This screensaver-fx predates the Wayland overlay (update the binary).")"
+  else
+    if [[ -n ${WAYLAND_DISPLAY:-} && -n ${XDG_RUNTIME_DIR:-} ]]; then
+      "$fx" --wayland --probe >/dev/null 2>&1
+      rc=$?
+      ((rc == 0 || rc == 4)) || warn "$(m "El compositor no ofrece lo necesario para el overlay (--probe devolvió $rc)." "The compositor does not offer what the overlay needs (--probe returned $rc).")"
+    fi
+    for src in own omarchy; do
+      res=$("$fx" --headless --frames 30 --source "$src" 2>&1)
+      rc=$?
+      if ((rc != 0)) || ! grep -q 'frames=' <<<"$res"; then
+        warn "$(m "La prueba sin pantalla de la fuente «$src» falla." "The headless test of the «$src» source fails.")"
+      fi
+    done
+  fi
+
+  mkdir -p "$STATE"
+  {
+    echo "== $(date '+%F %T') · omarchy $(omarchy version 2>/dev/null || echo '?') · $([[ -n $fx ]] && "$fx" --version 2>/dev/null)"
+    if ((${#problems[@]})); then printf -- '- %s\n' "${problems[@]}"; else echo OK; fi
+  } >>"$CHECKLOG"
+  md=$(stamp_now)
+  if ((${#problems[@]} == 0)); then
+    printf '%s' "$md" >"$STATE/stamp"
+    rm -f "$STATE/notified"
+    return 0
+  fi
+  rm -f "$STATE/stamp"
+  return 1
+}
+
+cmd_check() {
+  local notify_on=0 a
+  for a in "$@"; do
+    case $a in
+      --quiet) QUIET=1 ;;
+      --notify) notify_on=1 ;;
+    esac
+  done
+  if do_check; then
+    say "$(m "Screensaver FX: todo encaja con esta versión de Omarchy." "Screensaver FX: everything fits this Omarchy version.")"
+    return 0
+  fi
+  ((QUIET)) || {
+    printf 'Screensaver FX: %d %s\n' "${#problems[@]}" "$(m "aviso(s); detalle en $CHECKLOG" "warning(s); details in $CHECKLOG")"
+    printf '  - %s\n' "${problems[@]}"
+  }
+  if ((notify_on)) && [[ $(cat -- "$STATE/notified" 2>/dev/null) != "$(stamp_now)" ]]; then
+    stamp_now >"$STATE/notified"
+    notify "${problems[0]} ($(m "Se usa el salvapantallas de Omarchy hasta que se arregle." "Omarchy's own screensaver is used until this is fixed."))"
+  fi
+  return 1
+}
+
+# ---------- enable ----------
+fix_path_line='export PATH="$HOME/.local/share/screensaver-fx/shim:$PATH"'
+
+cmd_enable() {
+  local fix=ask a fx real mode_ res tmp stamp_ok=0
+  for a in "$@"; do
+    case $a in
+      --fix-path) fix=yes ;;
+      --no-fix-path) fix=no ;;
+      --quiet) QUIET=1 ;;
+      *) err "$(m "opción desconocida: $a" "unknown option: $a")"; return 2 ;;
+    esac
+  done
+  [[ -n $SRC ]] || { err "$(m "No encuentro los archivos de la integración (shim/, hooks/)." "Could not find the integration files (shim/, hooks/).")"; return 1; }
+  fx=$(find_fx)
+  [[ -n $fx && -x $fx ]] || { err "$(m "Falta screensaver-fx: instálalo antes (linux/install.sh o el paquete)." "screensaver-fx is missing: install it first (linux/install.sh or the package).")"; return 1; }
+  mode_=$(mode)
+
+  say "$(m "Instalando la integración con Omarchy ($([[ $mode_ == 46 ]] && echo 4.6 || echo anterior))…" "Installing the Omarchy integration ($([[ $mode_ == 46 ]] && echo 4.6 || echo older))…")"
+
+  if [[ $mode_ == 46 ]] && ! "$fx" --help 2>/dev/null | grep -q -- '--wayland'; then
+    err "$(m "Este screensaver-fx no trae el overlay de Wayland; instala una versión 0.2 o posterior." "This screensaver-fx has no Wayland overlay; install version 0.2 or later.")"
+    return 1
+  fi
+
+  # Copia a ~/.local/share/screensaver-fx (los hooks y el lanzador viven ahí, no en el repo).
+  mkdir -p "$SHARE/shim" "$SHARE/hooks" "$SHARE/legacy"
+  if [[ $(realpath -- "$SRC") != "$(realpath -- "$SHARE")" ]]; then
+    install -m 755 "$SRC/shim/omarchy-launch-screensaver" "$SHARE/shim/omarchy-launch-screensaver"
+    install -m 755 "$SRC/hooks/post-update" "$SHARE/hooks/post-update"
+    install -m 755 "$SRC/hooks/theme-set" "$SHARE/hooks/theme-set"
+    for a in "$SRC"/legacy/*; do install -m 755 "$a" "$SHARE/legacy/$(basename "$a")"; done
+    install -m 755 "$HERE/screensaver-fx-omarchy" "$SHARE/screensaver-fx-omarchy"
+  fi
+  rm -f "$STATE/disabled"
+
+  if [[ $mode_ == 46 ]]; then
+    legacy_remove
+    # PATH: el lanzador propio tiene que ir antes que el de Omarchy.
+    res=$(resolved)
+    if [[ -n $res ]] && same_file "$res" "$SHARE/shim/omarchy-launch-screensaver"; then
+      :
+    elif local_first && link_free; then
+      mkdir -p "$HOME/.local/bin"
+      ln -sfn "$SHARE/shim/omarchy-launch-screensaver" "$LINK"
+    else
+      local do_fix=0
+      case $fix in
+        yes) do_fix=1 ;;
+        no) do_fix=0 ;;
+        *)
+          if [[ -t 0 && -t 1 ]] && command -v gum >/dev/null 2>&1; then
+            gum confirm "$(m "~/.local/bin va detrás de /usr/bin en tu PATH. ¿Añadir el lanzador de Screensaver FX al principio del PATH (efecto en el próximo inicio de sesión)?" "~/.local/bin comes after /usr/bin in your PATH. Put the Screensaver FX launcher first in the PATH (takes effect at the next login)?")" && do_fix=1
+          fi
+          ;;
+      esac
+      if ((do_fix)); then
+        tmp=$(mktemp)
+        printf '%s\n' "$fix_path_line" >"$tmp"
+        if sh -n "$tmp" 2>/dev/null; then
+          mkdir -p "$(dirname "$ENVD")"
+          install -m 644 "$tmp" "$ENVD"
+          say "$(m "  PATH: escrito $ENVD; surte efecto en el próximo inicio de sesión." "  PATH: wrote $ENVD; it takes effect at the next login.")"
+        else
+          err "$(m "La línea del PATH no pasó la validación; no se escribe." "The PATH line failed validation; not written.")"
+        fi
+        rm -f "$tmp"
+      else
+        say "$(m "  PATH: sin cambios. Para que Omarchy use Screensaver FX ejecuta: screensaver-fx-omarchy enable --fix-path" "  PATH: unchanged. For Omarchy to use Screensaver FX run: screensaver-fx-omarchy enable --fix-path")"
+      fi
+    fi
+    hook_install post-update "$SHARE/hooks/post-update"
+    hook_install theme-set "$SHARE/hooks/theme-set"
+  else
+    # Omarchy anterior a 4.6: los envoltorios de ttfx de siempre.
+    command -v ttfx >/dev/null 2>&1 || { err "$(m "Falta ttfx: esta versión de Omarchy lo necesita." "ttfx is missing: this Omarchy version needs it.")"; return 1; }
+    put "$SHARE/legacy/ttfx" "$HOME/.local/bin/ttfx"
+    put "$SHARE/legacy/omarchy-screensaver" "$HOME/.local/bin/omarchy-screensaver"
+    put "$SHARE/legacy/screensaver-check.sh" "$OMA/hooks/post-update.d/screensaver-fx-check"
+  fi
+
+  menu_install || true
+
+  # Restos de omarchy-screensaver-fx (la versión en Python).
+  for a in "$OMA/branding/screensaver-fx.py" "$OMA/branding/generate-screensaver.py"; do
+    [[ -L $a ]] && rm -f "$a"
+  done
+
+  if QUIET=1 do_check; then stamp_ok=1; fi
+  if ((stamp_ok)); then
+    say "$(m "Listo. Prueba: Menú › Apariencia › Branding › Screensaver › Screensaver FX." "Done. Try it: Menu › Appearance › Branding › Screensaver › Screensaver FX.")"
+    ((QUIET)) || notify "$(m "Integración activada. Ajustes en Menú › Apariencia › Branding › Screensaver." "Integration enabled. Settings in Menu › Appearance › Branding › Screensaver.")"
+  else
+    say "$(m "Instalado, pero hay avisos (el salvapantallas de Omarchy sigue en uso):" "Installed, but there are warnings (Omarchy's own screensaver stays in use):")"
+    ((QUIET)) || printf '  - %s\n' "${problems[@]}"
+  fi
+  say "$FOOTER"
+  return 0
+}
+
+# ---------- disable ----------
+cmd_disable() {
+  local purge=0 a
+  for a in "$@"; do
+    case $a in
+      --purge) purge=1 ;;
+      --quiet) QUIET=1 ;;
+      *) err "$(m "opción desconocida: $a" "unknown option: $a")"; return 2 ;;
+    esac
+  done
+  if [[ -L $LINK ]] && same_file "$LINK" "$SHARE/shim/omarchy-launch-screensaver"; then
+    rm -f "$LINK"
+  elif [[ -L $LINK && $(readlink -- "$LINK") == "$SHARE/shim/omarchy-launch-screensaver" ]]; then
+    rm -f "$LINK" # enlace roto, pero nuestro
+  fi
+  if [[ -f $ENVD ]] && grep -qs 'screensaver-fx/shim' "$ENVD"; then
+    rm -f "$ENVD"
+    prune "$(dirname "$ENVD")"
+  fi
+  hook_remove
+  legacy_remove
+  menu_remove
+  rm -rf -- "$STATE" "$SHARE"
+  prune "$(dirname "$STATE")"
+  if ((purge)); then
+    rm -rf -- "$CONF"
+  fi
+  say "$(m "Screensaver FX quitado de Omarchy." "Screensaver FX removed from Omarchy.")"
+  ((purge)) || say "$(m "Se conservan $CONF/config.ini y screensaver.txt (--purge los borra)." "$CONF/config.ini and screensaver.txt are kept (--purge removes them).")"
+  say "$FOOTER"
+  return 0
+}
+
+# ---------- status ----------
+cmd_status() {
+  local fx real up res ver own sel tint disabled=no menu=no hooks=no stampv=no
+  fx=$(find_fx)
+  real=$(real_launcher)
+  up=$([[ -n $real ]] && upstream_of "$real")
+  res=$(resolved)
+  [[ -e $STATE/disabled ]] && disabled=$(m sí yes)
+  [[ $disabled == no ]] && disabled=$(m no no)
+  ver=$([[ -n $fx ]] && "$fx" --version 2>/dev/null)
+  own=$([[ -n $fx ]] && "$fx" --get own 2>/dev/null)
+  sel=$([[ -n $fx ]] && "$fx" --get omarchy 2>/dev/null)
+  tint=$([[ -n $fx ]] && "$fx" --get tint 2>/dev/null)
+  menu_has_block && menu=$(m sí yes) || menu=$(m no no)
+  [[ -f $OMA/hooks/post-update.d/screensaver-fx || -f $OMA/hooks/post-update.d/screensaver-fx-check ]] && hooks=$(m sí yes) || hooks=$(m no no)
+  [[ -f $STATE/stamp && $(<"$STATE/stamp") == "$(stamp_now)" ]] && stampv=$(m "al día" "up to date") || stampv=$(m "sin comprobar o caducado" "unchecked or stale")
+
+  printf 'Screensaver FX · Omarchy\n'
+  printf '  %-22s %s\n' "$(m "modo" "mode")" "$([[ $(mode) == 46 ]] && echo "Omarchy 4.6 ($(m "overlay Wayland" "Wayland overlay"))" || m "anterior a 4.6 (envoltorios de ttfx)" "before 4.6 (ttfx wrappers)")"
+  printf '  %-22s %s\n' "$(m "binario" "binary")" "${fx:-$(m "no instalado" "not installed")}${ver:+ ($ver)}"
+  printf '  %-22s %s\n' "$(m "lanzador de Omarchy" "Omarchy launcher")" "${real:-$(m "no encontrado" "not found")}${up:+ → $up}"
+  printf '  %-22s %s\n' "$(m "PATH resuelve a" "PATH resolves to")" "${res:-$(m "nada" "nothing")}"
+  if [[ -n $res ]] && same_file "$res" "$SHARE/shim/omarchy-launch-screensaver"; then
+    printf '  %-22s %s\n' "$(m "lanzador activo" "active launcher")" "Screensaver FX"
+  elif [[ -f $ENVD ]]; then
+    printf '  %-22s %s\n' "$(m "lanzador activo" "active launcher")" "$(m "Omarchy (Screensaver FX tras el próximo inicio de sesión)" "Omarchy (Screensaver FX after the next login)")"
+  else
+    printf '  %-22s %s\n' "$(m "lanzador activo" "active launcher")" "Omarchy"
+  fi
+  printf '  %-22s %s\n' "$(m "desactivado" "turned off")" "$disabled"
+  printf '  %-22s own=%s omarchy=%s tint=%s  (%s)\n' "$(m "fuente de efectos" "effect source")" "${own:-35}" "${sel:-all}" "${tint:-50}" "$CONF/config.ini"
+  printf '  %-22s %s\n' "$(m "entrada del menú" "menu entry")" "$menu"
+  printf '  %-22s %s\n' "hook post-update" "$hooks"
+  printf '  %-22s %s\n' "$(m "sello" "stamp")" "$stampv"
+  printf '\n%s\n' "$FOOTER"
+}
+
+# ---------- settings ----------
+cmd_settings() {
+  local fx ini
+  fx=$(find_fx)
+  ini="$CONF/config.ini"
+  if [[ -z $fx ]]; then err "$(m "Falta screensaver-fx." "screensaver-fx is missing.")"; return 1; fi
+  if ! command -v gum >/dev/null 2>&1 || [[ ! -t 0 ]]; then
+    printf '%s\n%s\n' "$(m "Edita a mano:" "Edit by hand:") $ini" "$(m "Claves: own, omarchy, tint, banner, title, subtitle, font, calm, screens, effects" "Keys: own, omarchy, tint, banner, title, subtitle, font, calm, screens, effects")"
+    printf '%s\n' "$FOOTER"
+    return 0
+  fi
+  local choice v cur list sel
+  while :; do
+    clear
+    gum style --bold "Screensaver FX · $(m "Ajustes" "Settings")"
+    printf '%s\n\n' "own=$("$fx" --get own 2>/dev/null || echo 35) omarchy=$("$fx" --get omarchy 2>/dev/null || echo all) tint=$("$fx" --get tint 2>/dev/null || echo 50)"
+    choice=$(gum choose --header "$FOOTER" \
+      "$(m "Reparto: % de animaciones propias" "Mix: % of own animations")" \
+      "$(m "Efectos propios" "Own effects")" \
+      "$(m "Efectos de Omarchy" "Omarchy effects")" \
+      "$(m "Tinte con el tema" "Theme tint")" \
+      "$(m "Rótulo" "Banner")" \
+      "$(m "Letra" "Font")" \
+      "$(m "Modo calma" "Calm mode")" \
+      "$(m "Pantallas" "Screens")" \
+      "$(m "Probar ahora" "Try now")" \
+      "$(m "Salir" "Exit")") || return 0
+    case $choice in
+      "$(m "Reparto: % de animaciones propias" "Mix: % of own animations")")
+        v=$(gum choose --header "own (%)" 0 20 35 50 65 80 100) && "$fx" --set "own=$v" >/dev/null ;;
+      "$(m "Efectos propios" "Own effects")")
+        list=$("$fx" --list | paste -sd, -)
+        sel=$(gum choose --no-limit --selected "$list" $("$fx" --list)) || continue
+        if [[ -z $sel ]]; then gum style "$(m "Elige al menos uno." "Pick at least one.")"; sleep 1; continue; fi
+        [[ $(wc -l <<<"$sel") -eq $("$fx" --list | wc -l) ]] && v=all || v=$(paste -sd, - <<<"$sel")
+        "$fx" --set "effects=$v" >/dev/null ;;
+      "$(m "Efectos de Omarchy" "Omarchy effects")")
+        list=$("$fx" --list-omarchy | paste -sd, -)
+        sel=$(gum choose --no-limit --selected "$list" $("$fx" --list-omarchy)) || continue
+        if [[ -z $sel ]]; then v=none
+        elif [[ $(wc -l <<<"$sel") -eq $("$fx" --list-omarchy | wc -l) ]]; then v=all
+        else v=$(paste -sd, - <<<"$sel"); fi
+        "$fx" --set "omarchy=$v" >/dev/null ;;
+      "$(m "Tinte con el tema" "Theme tint")")
+        v=$(gum choose --header "tint (%)" 0 25 50 75 100) && "$fx" --set "tint=$v" >/dev/null ;;
+      "$(m "Rótulo" "Banner")")
+        cur=$(gum choose "$(m "Texto" "Text")" "$(m "Archivo" "File")" "$(m "El de Omarchy" "Omarchy's")") || continue
+        case $cur in
+          "$(m "Texto" "Text")")
+            v=$(gum input --placeholder "$(m "Título" "Title")") && [[ -n $v ]] && "$fx" --set "title=$v" >/dev/null &&
+              { v=$(gum input --placeholder "$(m "Subtítulo (opcional)" "Subtitle (optional)")") && "$fx" --set "subtitle=$v" >/dev/null; "$fx" --set banner=text >/dev/null; } ;;
+          "$(m "Archivo" "File")")
+            v=$(gum input --placeholder "$(m "Ruta de un archivo de texto con el rótulo" "Path to a text file with the banner")") &&
+              [[ -f ${v/#\~/$HOME} ]] && { mkdir -p "$CONF"; cp -- "${v/#\~/$HOME}" "$CONF/screensaver.txt"; "$fx" --set banner=file >/dev/null; } ;;
+          *)
+            [[ -f $CONF/screensaver.txt ]] && mv -- "$CONF/screensaver.txt" "$CONF/screensaver.txt.bak"
+            "$fx" --set banner=file >/dev/null ;;
+        esac ;;
+      "$(m "Letra" "Font")")
+        v=$(gum choose block shadow outline pixel) && "$fx" --set "font=$v" >/dev/null ;;
+      "$(m "Modo calma" "Calm mode")")
+        v=$(gum choose "$(m "Activar" "On")" "$(m "Desactivar" "Off")") || continue
+        [[ $v == "$(m "Activar" "On")" ]] && "$fx" --set calm=1 >/dev/null || "$fx" --set calm=0 >/dev/null ;;
+      "$(m "Pantallas" "Screens")")
+        v=$(gum choose --header "$(m "span: una animación para todas · each: una por pantalla · main: solo la principal" "span: one animation across all · each: one per screen · main: main screen only")" span each main) && "$fx" --set "screens=$v" >/dev/null ;;
+      "$(m "Probar ahora" "Try now")") cmd_try ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
+cmd_try() {
+  if [[ -x $SHARE/shim/omarchy-launch-screensaver ]]; then
+    exec "$SHARE/shim/omarchy-launch-screensaver" force
+  fi
+  exec omarchy-launch-screensaver force
+}
+
+# Interno: lo llama el hook post-update.
+cmd_after_update() {
+  QUIET=1
+  local want have
+  cmd_check --quiet --notify || true
+  if menu_has_block; then
+    want=$(lang_es && echo es || echo en)
+    have=$(menu_lang)
+    [[ $want == "$have" ]] || menu_install || true
+  fi
+  return 0
+}
+
+usage() {
+  cat <<EOF
+Screensaver FX · $(m "integración con Omarchy" "Omarchy integration")
+$(m "Uso" "Usage"): screensaver-fx-omarchy <enable|disable|status|check|settings|try> [$(m "opciones" "options")]
+  enable [--fix-path|--no-fix-path] [--quiet]
+  disable [--purge] [--quiet]
+  status
+  check [--quiet] [--notify]
+  settings
+  try
+$FOOTER
+EOF
+}
+
+main() {
+  local cmd=${1:-}
+  shift || true
+  case $cmd in
+    enable) cmd_enable "$@" ;;
+    disable) cmd_disable "$@" ;;
+    status) cmd_status ;;
+    check) cmd_check "$@" ;;
+    settings) cmd_settings ;;
+    try) cmd_try ;;
+    after-update) cmd_after_update ;;
+    -h | --help | help | "") usage ;;
+    *) err "$(m "orden desconocida: $cmd" "unknown command: $cmd")"; usage >&2; return 2 ;;
+  esac
+}
+main "$@"
+exit $?

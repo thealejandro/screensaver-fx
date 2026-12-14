@@ -142,7 +142,7 @@ jobs:
             script -qec "stty cols 120 rows 40; '$BIN' $fx --seconds 2.2" /dev/null > "$RUNNER_TEMP/out.raw" || { echo "::error::falla el efecto $fx"; exit 1; }
             grep -q '38;2;' "$RUNNER_TEMP/out.raw" || { echo "::error::el efecto $fx no pinta nada"; exit 1; }
           done
-          for f in linux/install.sh linux/uninstall.sh linux/omarchy/bin/ttfx linux/omarchy/bin/omarchy-screensaver linux/omarchy/screensaver-check.sh; do bash -n "$f"; done
+          for f in linux/install.sh linux/uninstall.sh linux/omarchy/legacy/ttfx linux/omarchy/legacy/omarchy-screensaver linux/omarchy/legacy/screensaver-check.sh linux/omarchy/shim/omarchy-launch-screensaver linux/omarchy/screensaver-fx-omarchy linux/omarchy/hooks/post-update linux/omarchy/hooks/theme-set linux/omarchy/test.sh; do bash -n "$f"; done
 
       - uses: actions/upload-artifact@v4
         with:
