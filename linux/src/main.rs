@@ -336,6 +336,9 @@ fn fail(msg: &str) -> ! {
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let args = parse_args(&argv).unwrap_or_else(|e| fail(&e));
+    if !args.wayland {
+        sys::default_sigpipe();
+    }
     #[cfg(target_os = "linux")]
     if let Some(code) = session::handle(&args) {
         std::process::exit(code);

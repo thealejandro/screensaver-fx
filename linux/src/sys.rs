@@ -56,6 +56,15 @@ extern "C" fn on_signal(_sig: c_int) {
     STOP.store(true, Ordering::SeqCst);
 }
 
+/// Restaura la acción por defecto de SIGPIPE: con `| head` el proceso termina en
+/// silencio en vez de que `println!` entre en pánico por EPIPE (con panic=abort
+/// eso es un SIGABRT con volcado de memoria).
+pub fn default_sigpipe() {
+    const SIGPIPE: c_int = 13;
+    // SAFETY: SIG_DFL (0) es un manejador válido para cualquier señal.
+    unsafe { signal(SIGPIPE, 0) };
+}
+
 /// Tamaño de la terminal en (columnas, filas), si la salida es una terminal.
 pub fn terminal_size() -> Option<(i32, i32)> {
     let mut ws = Winsize::default();
