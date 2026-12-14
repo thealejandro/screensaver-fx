@@ -8,16 +8,8 @@ use ssfx_core::fx::fx_index;
 use ssfx_core::{Config, ThemeSel};
 use std::path::PathBuf;
 
-const LICENSES: &str = "\
-Screensaver FX es MIT. En Linux enlaza, entre otros:
-
-ttfx (https://github.com/omacom/ttfx), MIT, 37signals / omacom-io; a su vez deriva de
-  Terminal Text Effects de Chris Bailey (ChrisBuilds), MIT. Son las animaciones de Omarchy.
-omarchy-screensaver (https://github.com/omacom/omarchy-screensaver), MIT, 37signals / omacom-io:
-  linux/src/glyph.rs y linux/src/vt.rs están adaptados de su raster.rs y vt.rs, y la capa
-  de wlr-layer-shell sigue el esquema de su wayland.rs.
-fontdue (MIT o Apache-2.0), wayland-client y wayland-protocols (MIT), font8x8 (MIT), clap (MIT o Apache-2.0).
-";
+/// Avisos de terceros, los mismos que se publican junto a cada release.
+const LICENSES: &str = include_str!("../../THIRD-PARTY.md");
 
 fn fail(msg: &str) -> ! {
     eprintln!("screensaver-fx: {msg}");
@@ -44,7 +36,8 @@ fn palette_loader() -> Box<dyn FnMut() -> Option<Vec<Rgb>>> {
     let mut last = stamp(&path);
     Box::new(move || {
         let now = stamp(&path);
-        if now == last {
+        // SIGUSR1 (hook theme-set) fuerza la relectura aunque la hora del archivo no haya cambiado.
+        if !crate::sys::take_reload() && now == last {
             return None;
         }
         last = now;
