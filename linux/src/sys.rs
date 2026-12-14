@@ -47,11 +47,22 @@ const TIOCGWINSZ: c_ulong = 0x4008_7468;
 const SIGHUP: c_int = 1;
 const SIGINT: c_int = 2;
 const SIGTERM: c_int = 15;
+#[cfg(target_os = "linux")]
+const SIGQUIT: c_int = 3;
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn on_signal(_sig: c_int) {
     STOP.store(true, Ordering::SeqCst);
+}
+
+/// Restaura la acción por defecto de SIGPIPE: con `| head` el proceso termina en
+/// silencio en vez de que `println!` entre en pánico por EPIPE (con panic=abort
+/// eso es un SIGABRT con volcado de memoria).
+pub fn default_sigpipe() {
+    const SIGPIPE: c_int = 13;
+    // SAFETY: SIG_DFL (0) es un manejador válido para cualquier señal.
+    unsafe { signal(SIGPIPE, 0) };
 }
 
 /// Tamaño de la terminal en (columnas, filas), si la salida es una terminal.
@@ -100,3 +111,49 @@ pub fn now() -> WallTime {
         WallTime { year: tm.year + 1900, month: tm.mon + 1, day: tm.mday, weekday: (tm.wday + 6) % 7, hour: tm.hour, minute: tm.min, second: tm.sec }
     }
 }
+
+/// Señales de cierre del overlay (también SIGQUIT): el bucle de Wayland las lee con `stop_requested`.
+#[cfg(target_os = "linux")]
+pub fn catch_overlay_signals() {
+    for sig in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
+        // SAFETY: el manejador solo escribe un AtomicBool, que es seguro dentro de una señal.
+        unsafe { signal(sig, on_signal as extern "C" fn(c_int) as usize) };
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod overlay {
+    use core::ffi::{c_int, c_short};
+
+    #[repr(C)]
+    struct PollFd {
+        fd: c_int,
+        events: c_short,
+        revents: c_short,
+    }
+
+    extern "C" {
+        fn poll(fds: *mut PollFd, n: core::ffi::c_ulong, timeout: c_int) -> c_int;
+        fn flock(fd: c_int, op: c_int) -> c_int;
+    }
+
+    const POLLIN: c_short = 1;
+    const LOCK_EX: c_int = 2;
+    const LOCK_NB: c_int = 4;
+
+    /// Espera hasta `ms` a que `fd` tenga algo que leer. `true` si lo tiene.
+    pub fn readable(fd: c_int, ms: i32) -> bool {
+        let mut p = PollFd { fd, events: POLLIN, revents: 0 };
+        // SAFETY: un solo PollFd válido durante toda la llamada; una señal solo la interrumpe (devuelve -1).
+        unsafe { poll(&mut p, 1, ms) > 0 && p.revents & POLLIN != 0 }
+    }
+
+    /// Intenta tomar el candado exclusivo del archivo sin esperar. `true` si lo consiguió.
+    pub fn try_lock(fd: c_int) -> bool {
+        // SAFETY: flock sobre un descriptor abierto por quien llama.
+        unsafe { flock(fd, LOCK_EX | LOCK_NB) == 0 }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub use overlay::{readable, try_lock};
