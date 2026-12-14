@@ -26,6 +26,9 @@ name = "desk"
 [[example]]
 name = "gif"
 
+[[example]]
+name = "render"
+
 [lib]
 crate-type = ["rlib", "staticlib"]
 
