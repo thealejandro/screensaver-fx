@@ -1,8 +1,8 @@
 [package]
 name = "ssfx-term"
-version = "0.1.16"
+version = "0.2.0"
 edition = "2021"
-description = "Screensaver FX en una terminal: Linux (Omarchy) y cualquier terminal con color de 24 bits"
+description = "Screensaver FX en una terminal y, en Linux, overlay de Wayland con las animaciones de Omarchy 4.6"
 license = "MIT"
 
 [[bin]]

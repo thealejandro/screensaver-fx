@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "screensaver-fx"
-version = "0.1.16"
+version = "0.2.0"
 dependencies = [
  "ssfx-core",
  "windows-sys",
@@ -340,7 +340,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "ssfx-core"
-version = "0.1.16"
+version = "0.2.0"
 dependencies = [
  "font8x8",
  "gif",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "ssfx-term"
-version = "0.1.16"
+version = "0.2.0"
 dependencies = [
  "clap",
  "fontdue",

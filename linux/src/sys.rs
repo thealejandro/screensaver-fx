@@ -49,6 +49,8 @@ const SIGINT: c_int = 2;
 const SIGTERM: c_int = 15;
 #[cfg(target_os = "linux")]
 const SIGQUIT: c_int = 3;
+#[cfg(target_os = "linux")]
+const SIGUSR1: c_int = 10;
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
@@ -119,6 +121,22 @@ pub fn catch_overlay_signals() {
         // SAFETY: el manejador solo escribe un AtomicBool, que es seguro dentro de una señal.
         unsafe { signal(sig, on_signal as extern "C" fn(c_int) as usize) };
     }
+    // SAFETY: igual que arriba; SIGUSR1 (hook theme-set) no cierra: pide releer la paleta.
+    unsafe { signal(SIGUSR1, on_reload as extern "C" fn(c_int) as usize) };
+}
+
+#[cfg(target_os = "linux")]
+static RELOAD: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "linux")]
+extern "C" fn on_reload(_sig: c_int) {
+    RELOAD.store(true, Ordering::SeqCst);
+}
+
+/// true una vez por cada SIGUSR1 recibido: hay que releer la paleta del tema en el siguiente ciclo.
+#[cfg(target_os = "linux")]
+pub fn take_reload() -> bool {
+    RELOAD.swap(false, Ordering::SeqCst)
 }
 
 #[cfg(target_os = "linux")]

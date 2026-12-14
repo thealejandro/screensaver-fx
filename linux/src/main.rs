@@ -1,5 +1,5 @@
-//! Screensaver FX en una terminal. En Omarchy lo lanza el envoltorio de ttfx (linux/omarchy);
-//! también funciona suelto en cualquier terminal con color de 24 bits.
+//! Screensaver FX en una terminal y, en Linux, overlay de Wayland. En Omarchy 4.6 lo lanza el
+//! lanzador propio de linux/omarchy (shim); también funciona suelto en cualquier terminal con color de 24 bits.
 //!
 //! Uso:  screensaver-fx [efecto] [--seconds N] [--loop] [--no-restore-cursor]
 //!       screensaver-fx --list | --palette | --banner [título] [subtítulo] | --version
@@ -64,7 +64,8 @@ Opciones:
 
 Solo Linux:
   screensaver-fx --wayland           overlay a pantalla completa en todas las salidas (wlr-layer-shell);
-                                     se cierra con una tecla, el ratón, un toque o SIGTERM
+                                     se cierra con una tecla, el ratón, un toque o SIGTERM;
+                                     SIGUSR1 no lo cierra: relee los colores del tema en el siguiente ciclo
   screensaver-fx omarchy:<id>        con --wayland o --headless, solo ese efecto de Omarchy
   screensaver-fx --list-omarchy      efectos de Omarchy (ttfx), uno por línea
   screensaver-fx --probe             0 si el compositor ofrece lo necesario, 3 si no, 4 sin sesión

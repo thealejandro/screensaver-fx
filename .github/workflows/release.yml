@@ -142,7 +142,70 @@ jobs:
             script -qec "stty cols 120 rows 40; '$BIN' $fx --seconds 2.2" /dev/null > "$RUNNER_TEMP/out.raw" || { echo "::error::falla el efecto $fx"; exit 1; }
             grep -q '38;2;' "$RUNNER_TEMP/out.raw" || { echo "::error::el efecto $fx no pinta nada"; exit 1; }
           done
-          for f in linux/install.sh linux/uninstall.sh linux/omarchy/legacy/ttfx linux/omarchy/legacy/omarchy-screensaver linux/omarchy/legacy/screensaver-check.sh linux/omarchy/shim/omarchy-launch-screensaver linux/omarchy/screensaver-fx-omarchy linux/omarchy/hooks/post-update linux/omarchy/hooks/theme-set linux/omarchy/test.sh; do bash -n "$f"; done
+
+      - name: Scripts de la integración con Omarchy
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck jq
+          scripts="linux/install.sh linux/uninstall.sh linux/omarchy/legacy/ttfx linux/omarchy/legacy/omarchy-screensaver linux/omarchy/legacy/screensaver-check.sh linux/omarchy/shim/omarchy-launch-screensaver linux/omarchy/screensaver-fx-omarchy linux/omarchy/hooks/post-update linux/omarchy/hooks/theme-set linux/omarchy/test.sh"
+          for f in $scripts; do bash -n "$f"; done
+          # shellcheck solo en lo nuevo; el legacy se conserva tal cual.
+          shellcheck -S warning linux/omarchy/shim/omarchy-launch-screensaver linux/omarchy/screensaver-fx-omarchy linux/omarchy/hooks/post-update linux/omarchy/hooks/theme-set linux/omarchy/test.sh
+          bash linux/omarchy/test.sh
+
+      # Todos los efectos de Omarchy y el reparto mixto, sin pantalla (120 fotogramas cada uno).
+      - name: QA headless de las animaciones de Omarchy
+        run: |
+          BIN="$PWD/dist/screensaver-fx-linux-${{ matrix.arch }}"
+          export SCREENSAVER_FX_SEED=qa
+          n=0
+          for id in $("$BIN" --list-omarchy); do
+            out=$("$BIN" --headless --frames 120 --cols 120 --rows 40 "omarchy:$id") || { echo "::error::falla el efecto de Omarchy $id"; exit 1; }
+            echo "$id: $out"
+            echo "$out" | grep -Eq 'non_space=[1-9]' || { echo "::error::el efecto de Omarchy $id no pinta nada"; exit 1; }
+            n=$((n + 1))
+          done
+          [ "$n" -ge 30 ] || { echo "::error::solo $n efectos de Omarchy"; exit 1; }
+          "$BIN" --headless --frames 600 --cols 120 --rows 40 | grep -Eq 'non_space=[1-9]'
+          "$BIN" --licenses | grep -q ttfx
+
+      # Compositor headless: el overlay arranca, pinta, y se cierra con SIGTERM en menos de 1 s.
+      # continue-on-error: depende de que sway headless funcione en el runner.
+      - name: QA del overlay en sway headless
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -qq sway grim imagemagick
+          BIN="$PWD/dist/screensaver-fx-linux-${{ matrix.arch }}"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+          export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
+          echo 'output HEADLESS-1 resolution 1280x720' > "$RUNNER_TEMP/sway.conf"
+          sway -c "$RUNNER_TEMP/sway.conf" > "$RUNNER_TEMP/sway.log" 2>&1 &
+          SWAY=$!
+          trap 'kill $SWAY 2>/dev/null || true' EXIT
+          for _ in $(seq 50); do ls "$XDG_RUNTIME_DIR"/wayland-* >/dev/null 2>&1 && break; sleep 0.2; done
+          export WAYLAND_DISPLAY=$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-[0-9] | head -1)")
+          "$BIN" --wayland --probe
+          "$BIN" --wayland --namespace ssfx-ci > "$RUNNER_TEMP/fx.log" 2>&1 &
+          FX=$!
+          sleep 3
+          kill -0 $FX || { cat "$RUNNER_TEMP/fx.log" "$RUNNER_TEMP/sway.log"; echo "::error::el overlay no sigue en marcha"; exit 1; }
+          grim "$RUNNER_TEMP/shot.png"
+          mean=$(magick "$RUNNER_TEMP/shot.png" -colorspace Gray -format '%[fx:mean*255]' info:)
+          echo "brillo medio de la captura: $mean"
+          awk -v m="$mean" 'BEGIN { exit !(m > 0.5) }' || { echo "::error::la captura es negra"; exit 1; }
+          t0=$(date +%s%N)
+          kill -TERM $FX
+          wait $FX; rc=$?
+          ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+          echo "salida $rc en $ms ms"
+          [ "$rc" -eq 0 ] && [ "$ms" -lt 1000 ] || { echo "::error::cierre incorrecto (código $rc, $ms ms)"; exit 1; }
+
+      # La integración (CLI, shim, hooks y legacy) viaja como recurso de la release para el paquete de AUR.
+      - name: Integración y licencias
+        if: matrix.arch == 'x86_64'
+        run: |
+          tar --owner=0 --group=0 --exclude=test.sh -czf dist/screensaver-fx-omarchy.tar.gz -C linux omarchy
+          cp THIRD-PARTY.md dist/THIRD-PARTY.md
+          tar -tzf dist/screensaver-fx-omarchy.tar.gz
 
       - uses: actions/upload-artifact@v4
         with:

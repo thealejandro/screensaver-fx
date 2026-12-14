@@ -307,7 +307,7 @@ warn() { problems+=("$1"); }
 
 do_check() {
   problems=()
-  local fx real up pat line cmdline res rc src f md
+  local fx real up pat cmdline res rc src f md
   fx=$(find_fx)
   if [[ $(mode) == legacy ]]; then
     f="$SHARE/legacy/screensaver-check.sh"
@@ -471,6 +471,7 @@ cmd_enable() {
         no) do_fix=0 ;;
         *)
           if [[ -t 0 && -t 1 ]] && command -v gum >/dev/null 2>&1; then
+            # shellcheck disable=SC2088 # «~/.local/bin» es texto para el usuario, no una ruta
             gum confirm "$(m "~/.local/bin va detrás de /usr/bin en tu PATH. ¿Añadir el lanzador de Screensaver FX al principio del PATH (efecto en el próximo inicio de sesión)?" "~/.local/bin comes after /usr/bin in your PATH. Put the Screensaver FX launcher first in the PATH (takes effect at the next login)?")" && do_fix=1
           fi
           ;;
@@ -600,7 +601,7 @@ cmd_settings() {
     printf '%s\n' "$FOOTER"
     return 0
   fi
-  local choice v cur list sel
+  local choice v cur list sel opts
   while :; do
     clear
     gum style --bold "Screensaver FX · $(m "Ajustes" "Settings")"
@@ -621,13 +622,15 @@ cmd_settings() {
         v=$(gum choose --header "own (%)" 0 20 35 50 65 80 100) && "$fx" --set "own=$v" >/dev/null ;;
       "$(m "Efectos propios" "Own effects")")
         list=$("$fx" --list | paste -sd, -)
-        sel=$(gum choose --no-limit --selected "$list" $("$fx" --list)) || continue
+        mapfile -t opts < <("$fx" --list)
+        sel=$(gum choose --no-limit --selected "$list" "${opts[@]}") || continue
         if [[ -z $sel ]]; then gum style "$(m "Elige al menos uno." "Pick at least one.")"; sleep 1; continue; fi
         [[ $(wc -l <<<"$sel") -eq $("$fx" --list | wc -l) ]] && v=all || v=$(paste -sd, - <<<"$sel")
         "$fx" --set "effects=$v" >/dev/null ;;
       "$(m "Efectos de Omarchy" "Omarchy effects")")
         list=$("$fx" --list-omarchy | paste -sd, -)
-        sel=$(gum choose --no-limit --selected "$list" $("$fx" --list-omarchy)) || continue
+        mapfile -t opts < <("$fx" --list-omarchy)
+        sel=$(gum choose --no-limit --selected "$list" "${opts[@]}") || continue
         if [[ -z $sel ]]; then v=none
         elif [[ $(wc -l <<<"$sel") -eq $("$fx" --list-omarchy | wc -l) ]]; then v=all
         else v=$(paste -sd, - <<<"$sel"); fi

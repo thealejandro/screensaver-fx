@@ -88,7 +88,7 @@ export FAKE_PROBE_RC=0 FAKE_LOCKED=false
 unset WAYLAND_DISPLAY XDG_RUNTIME_DIR SCREENSAVER_FX_LANG XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
 
 new_home() { # new_home <idioma>
-  rm -rf "$T/home"
+  rm -rf "${T:?}/home"
   export HOME="$T/home"
   mkdir -p "$HOME/.config/omarchy/extensions" "$HOME/.local/bin" "$HOME/.local/share" "$HOME/.local/state"
   printf '%s\n' "$1" >"$HOME/.config/omarchy/language"
@@ -193,7 +193,6 @@ bash "$CLI" disable --quiet >/dev/null 2>&1
 new_home es
 export SSFX_LOGIN_PATH="$HOME/.local/bin:$NATIVE:/usr/bin"
 bash "$CLI" enable --quiet >/dev/null 2>&1
-SHIM="$HOME/.local/share/screensaver-fx/shim/omarchy-launch-screensaver"
 LINKP="$HOME/.local/bin/omarchy-launch-screensaver"
 export PATH="$HOME/.local/bin:$BIN:$NATIVE:/usr/bin:/bin"
 S="$HOME/.local/state/screensaver-fx"

@@ -19,3 +19,7 @@ jobs:
           su b -c 'makepkg --printsrcinfo' | diff -u .SRCINFO -
           pacman -U --noconfirm ./*.pkg.tar.zst
           screensaver-fx --list | head -5
+          screensaver-fx --licenses | grep -q ttfx
+          test -x /usr/bin/screensaver-fx-omarchy
+          test -x /usr/share/screensaver-fx/omarchy/shim/omarchy-launch-screensaver
+          test -f /usr/share/licenses/screensaver-fx-bin/THIRD-PARTY.md
