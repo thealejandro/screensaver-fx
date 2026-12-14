@@ -1,0 +1,74 @@
+#!/bin/bash
+# Screensaver FX · lanzador del salvapantallas para Omarchy 4.6.
+# Hecho por thealejandro · XACode · https://github.com/thealejandro/screensaver-fx
+#
+# Va antes que /usr/bin en el PATH y sustituye a omarchy-launch-screensaver. Ante la menor duda
+# cede al lanzador nativo de Omarchy con `exec`, así que nunca deja a nadie sin salvapantallas.
+# Seis pasos: 1 lanzador real, 2 cesiones simples, 3 sello, 4 estado de Omarchy, 5 sonda, 6 exec.
+
+# Cede al lanzador nativo (o, si no hay ninguno, al binario de Omarchy) y no vuelve.
+native() {
+  [[ -n ${REAL:-} ]] && exec "$REAL" "$@"
+  exit 1
+}
+
+# 1. El siguiente omarchy-launch-screensaver del PATH que no sea este mismo (por defecto /usr/bin).
+SELF=$(realpath -- "$0" 2>/dev/null || echo "$0")
+REAL=
+IFS=: read -r -a dirs <<<"$PATH"
+for d in "${dirs[@]}"; do
+  c="${d:-.}/omarchy-launch-screensaver"
+  [[ -x $c && -f $c ]] || continue
+  [[ $(realpath -- "$c" 2>/dev/null) == "$SELF" ]] && continue
+  REAL=$c
+  break
+done
+[[ -z $REAL && -x /usr/bin/omarchy-launch-screensaver ]] && REAL=/usr/bin/omarchy-launch-screensaver
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/screensaver-fx"
+SHARE="${XDG_DATA_HOME:-$HOME/.local/share}/screensaver-fx"
+FX=$(command -v screensaver-fx 2>/dev/null || true)
+[[ -z $FX && -x $HOME/.local/bin/screensaver-fx ]] && FX=$HOME/.local/bin/screensaver-fx
+
+# 2. Cesiones simples: sin binario, desactivado, o argumentos que no son «force».
+force=0
+[[ -z $REAL ]] && exit 1
+[[ -n $FX && -x $FX ]] || native "$@"
+[[ -e $STATE/disabled ]] && native "$@"
+case $# in
+  0) ;;
+  1) [[ $1 == force || $1 == --force ]] && force=1 || native "$@" ;;
+  *) native "$@" ;;
+esac
+
+# 3. Sello: hora de modificación y tamaño del lanzador real, de Service.qml y de omarchy-system-lock.
+# Si Omarchy cambió alguno, se vuelve a comprobar que todo encaja; si no encaja, cede y avisa una vez.
+QML=${SSFX_QML:-/usr/share/omarchy/shell/plugins/services/idle/Service.qml}
+LOCK=${SSFX_LOCK:-$(command -v omarchy-system-lock 2>/dev/null || echo /usr/bin/omarchy-system-lock)}
+stamp=
+for f in "$REAL" "$QML" "$LOCK"; do
+  stamp+="$(stat -c '%Y %s' -- "$f" 2>/dev/null || echo -)"$'\n'
+done
+if [[ $(cat -- "$STATE/stamp" 2>/dev/null) != "${stamp%$'\n'}" ]]; then
+  CLI="$SHARE/screensaver-fx-omarchy"
+  [[ -x $CLI ]] || native "$@"
+  # check --notify avisa una sola vez por sello si falla.
+  "$CLI" check --quiet --notify >/dev/null 2>&1 || native "$@"
+fi
+
+# 4. Sin «force», se respeta lo que diga Omarchy: apagado con el interruptor, o pantalla ya bloqueada.
+if ((!force)); then
+  command -v omarchy-toggle-enabled >/dev/null 2>&1 && omarchy-toggle-enabled screensaver-off && exit 1
+  if command -v omarchy-shell >/dev/null 2>&1; then
+    [[ $(omarchy-shell lock isLocked 2>/dev/null) == true ]] && exit 0
+  fi
+fi
+
+# 5. Sonda: el compositor tiene que ofrecer lo que hace falta; si no, cede.
+"$FX" --wayland --probe >/dev/null 2>&1 || native "$@"
+
+# 6. La ruta del binario de Omarchy sale de la línea exec del lanzador real. Se deja en la línea de
+# órdenes (--stop-tag) para que el pkill de Omarchy (inactividad, bloqueo) cierre este proceso.
+upstream=$(sed -n 's/^exec[[:space:]]\{1,\}\(\/[^[:space:]]*\).*/\1/p' -- "$REAL" 2>/dev/null | head -1)
+[[ -n $upstream && -x $upstream ]] || native "$@"
+exec "$FX" --wayland --stop-tag "$upstream"

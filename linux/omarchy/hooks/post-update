@@ -1,0 +1,9 @@
+#!/bin/bash
+# Screensaver FX · hook post-update de Omarchy (se instala como post-update.d/screensaver-fx).
+# Hecho por thealejandro · XACode · https://github.com/thealejandro/screensaver-fx
+# Tras `omarchy update` vuelve a comprobar que todo encaja, renueva el sello y las etiquetas del
+# menú si cambió el idioma, y avisa solo si hay un problema. Detalle en ~/.local/state/screensaver-fx/check.log
+CLI="${XDG_DATA_HOME:-$HOME/.local/share}/screensaver-fx/screensaver-fx-omarchy"
+[[ -x $CLI ]] || exit 0
+"$CLI" after-update
+exit 0
