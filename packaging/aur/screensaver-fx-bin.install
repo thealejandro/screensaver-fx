@@ -1,0 +1,13 @@
+post_install() {
+  echo '==> Con Omarchy 4.6, activa la integración como usuario (no hace falta sudo):'
+  echo '      screensaver-fx-omarchy enable'
+  echo '    Para quitarla: screensaver-fx-omarchy disable'
+}
+
+post_upgrade() {
+  post_install
+}
+
+pre_remove() {
+  echo '==> Si activaste la integración, ejecuta antes: screensaver-fx-omarchy disable'
+}
