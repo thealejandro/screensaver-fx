@@ -80,30 +80,57 @@ Neither the .pkg nor the .dmg is notarized. If macOS blocks the installer or the
 
 ### Linux (Omarchy)
 
-Requirements: Omarchy with `ttfx` and, to build, [rustup](https://rustup.rs). Without Rust, the installer downloads the binary from the latest release.
+Requirements: Omarchy 4.6 and, to build, [rustup](https://rustup.rs). Without Rust, the installer downloads the binary from the latest release. On Omarchy older than 4.6 the original `ttfx` wrappers are used, unchanged.
 
 ```bash
 git clone https://github.com/thealejandro/screensaver-fx && cd screensaver-fx
 ./linux/install.sh
 ```
 
-To update, `git pull` and run `./linux/install.sh` again. To remove it, `./linux/uninstall.sh`.
+`install.sh` gets the binary and calls `screensaver-fx-omarchy enable`. To update, `git pull` and run it again. To remove it, `./linux/uninstall.sh` (`--purge` also deletes the configuration).
 
-It doesn't modify Omarchy: it copies the `screensaver-fx` binary and two wrappers (`ttfx` and `omarchy-screensaver`) to `~/.local/bin`, which comes before `/usr/bin` in the PATH. Omarchy's screensaver keeps calling `ttfx`; on each cycle the wrapper picks either a Screensaver FX animation or a ttfx effect. If an Omarchy update changes how the screensaver is launched, the wrapper passes the call through untouched and you get the original screensaver back, so nothing breaks. After every `omarchy update` a hook checks that everything still fits and sends a notification if something needs adapting (details in `~/.local/state/omarchy/screensaver-check.log`).
+It changes nothing under `/usr`. It puts its own `omarchy-launch-screensaver` ahead of Omarchy's in the PATH and, at the slightest doubt, hands over to the native one with `exec`: no binary, the `disabled` switch, arguments other than `force`, something changed in Omarchy that has not been re-checked, or a compositor that lacks what is needed. The overlay closes on a key, the mouse or a touch, and also on the `pkill` Omarchy uses when locking or coming back from idle.
 
-With no configuration it uses what Omarchy already has: the banner from `~/.config/omarchy/branding/screensaver.txt` and the active theme's colors. To change it, `~/.config/screensaver-fx/config.ini` takes the same keys as on Windows (`banner`, `title`, `subtitle`, `font`, `theme`, `effects`, `lang`, `calm`) plus one of its own:
+Where everything goes:
+
+| What | Where |
+| --- | --- |
+| Launcher, hooks and CLI | `~/.local/share/screensaver-fx/` |
+| Launcher link | `~/.local/bin/omarchy-launch-screensaver` if `~/.local/bin` already comes before `/usr/bin`; otherwise one line in `~/.config/uwsm/env.d/60-screensaver-fx` (it asks first; takes effect at the next login) |
+| Hooks | `~/.config/omarchy/hooks/post-update.d/screensaver-fx` and `theme-set.d/screensaver-fx` |
+| Menu | Menu › Appearance › Branding › Screensaver › Screensaver FX (Try now, Settings, Turn on or off), in `~/.config/omarchy/extensions/omarchy-menu.jsonc` between two markers; the first time it keeps a `.bak-screensaver-fx` copy |
+| State and log | `~/.local/state/screensaver-fx/` (`disabled`, `check.log`) |
+
+The `screensaver-fx-omarchy` command:
+
+| Command | What it does |
+| --- | --- |
+| `enable [--fix-path\|--no-fix-path] [--quiet]` | Installs the integration; safe to repeat |
+| `disable [--purge] [--quiet]` | Removes it and leaves the system as it was; keeps `config.ini` and `screensaver.txt` unless `--purge` |
+| `status` | What is active: PATH, effect source, menu, hooks (read-only) |
+| `check [--quiet]` | Checks that everything still fits this Omarchy version |
+| `settings` | Settings with gum: mix, own and Omarchy effects, tint, banner, font, calm, screens |
+| `try` | Launches it now, like `force` |
+
+After every `omarchy update` the hook checks again, refreshes the menu labels if the language changed, and sends a notification only if there is a problem (details in `~/.local/state/screensaver-fx/check.log`).
+
+With no configuration it uses what Omarchy already has: the banner from `~/.config/omarchy/branding/screensaver.txt` and the active theme's colors. To change it, `~/.config/screensaver-fx/config.ini` takes the same keys as on Windows (`banner`, `title`, `subtitle`, `font`, `theme`, `effects`, `lang`, `calm`, `screens`) plus three of its own:
 
 | Key | What it does |
 | --- | --- |
-| `own=35` | Percentage of cycles that run a Screensaver FX animation; the rest are ttfx effects |
+| `own=35` | Percentage of cycles that run a Screensaver FX animation; the rest are Omarchy effects |
+| `omarchy=all` | Omarchy effects in the mix: `all`, `none` or a comma-separated list |
+| `tint=50` | Percentage of Omarchy cycles tinted with the theme colors |
 
-To make the ttfx effects show the same text banner:
+Change them with `screensaver-fx --set own=50` and read them with `screensaver-fx --get own`.
+
+To make the effects show the same text banner:
 
 ```bash
 screensaver-fx --write-banner "Title" "subtitle" --font shadow
 ```
 
-It saves the banner to `screensaver.txt` (the previous one goes to `screensaver.txt.bak`) and, if an Omarchy update overwrites it with its logo, the hook regenerates it.
+It saves the banner to `screensaver.txt` (the previous one goes to `screensaver.txt.bak`).
 
 The binary also runs standalone in any 24-bit color terminal on Linux or macOS: `screensaver-fx --loop` (Ctrl+C to quit), `screensaver-fx plasma`, `screensaver-fx --list`.
 
