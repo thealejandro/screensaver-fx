@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+PackageIdentifier: thealejandro.ScreensaverFX
+PackageVersion: 0.2.0
+InstallerType: inno
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+InstallerSwitches:
+  Upgrade: /AUTOUPDATE
+UpgradeBehavior: install
+ProductCode: '{6B0E3F2A-5C1D-4E8B-9A7F-3D2C1B0A9E8F}_is1'
+MinimumOSVersion: 10.0.0.0
+ReleaseDate: 2026-12-14
+Installers:
+- Architecture: x64
+  Scope: user
+  InstallerUrl: https://github.com/thealejandro/screensaver-fx/releases/download/v0.2.0/ScreensaverFX-Setup-0.2.0.exe
+  InstallerSha256: 495af3794a656e76cbc5bc8300a229e0172ffc8dc06ce644e28477f637301d41
+  InstallerSwitches:
+    Custom: /CURRENTUSER
+- Architecture: x64
+  Scope: machine
+  InstallerUrl: https://github.com/thealejandro/screensaver-fx/releases/download/v0.2.0/ScreensaverFX-Setup-0.2.0.exe
+  InstallerSha256: 495af3794a656e76cbc5bc8300a229e0172ffc8dc06ce644e28477f637301d41
+  InstallerSwitches:
+    Custom: /ALLUSERS
+- Architecture: arm64
+  Scope: user
+  InstallerUrl: https://github.com/thealejandro/screensaver-fx/releases/download/v0.2.0/ScreensaverFX-Setup-0.2.0.exe
+  InstallerSha256: 495af3794a656e76cbc5bc8300a229e0172ffc8dc06ce644e28477f637301d41
+  InstallerSwitches:
+    Custom: /CURRENTUSER
+- Architecture: arm64
+  Scope: machine
+  InstallerUrl: https://github.com/thealejandro/screensaver-fx/releases/download/v0.2.0/ScreensaverFX-Setup-0.2.0.exe
+  InstallerSha256: 495af3794a656e76cbc5bc8300a229e0172ffc8dc06ce644e28477f637301d41
+  InstallerSwitches:
+    Custom: /ALLUSERS
+ManifestType: installer
+ManifestVersion: 1.28.0

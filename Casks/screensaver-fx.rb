@@ -1,6 +1,6 @@
 cask "screensaver-fx" do
-  version "0.1.16"
-  sha256 "c8f89dcf6a831608822abc31ba380f592be907f8ece14bbbe1aa44173599cc12"
+  version "0.2.0"
+  sha256 "8ed334a6f9132dbf66b49dbc7224794470d20dfd856622e439274a173e889319"
 
   url "https://github.com/thealejandro/screensaver-fx/releases/download/v#{version}/ScreensaverFX-macOS.zip"
   name "Screensaver FX"

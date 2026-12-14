@@ -1,11 +1,11 @@
 {
-    "version": "0.1.16",
+    "version": "0.2.0",
     "description": "Native, lightweight screensaver with the Omarchy animations and 41 terminal-style effects.",
     "homepage": "https://github.com/thealejandro/screensaver-fx",
     "license": "MIT",
     "notes": "Screensaver FX updates itself; choose it in Settings › Personalization › Lock screen › Screen saver.",
-    "url": "https://github.com/thealejandro/screensaver-fx/releases/download/v0.1.16/ScreensaverFX-Setup-0.1.16.exe#/setup.exe",
-    "hash": "5aa2f4546a42fe7ac6384ec66efc2d761810e8812d8f2409c1bb8eb7dfea3e46",
+    "url": "https://github.com/thealejandro/screensaver-fx/releases/download/v0.2.0/ScreensaverFX-Setup-0.2.0.exe#/setup.exe",
+    "hash": "495af3794a656e76cbc5bc8300a229e0172ffc8dc06ce644e28477f637301d41",
     "installer": {
         "file": "setup.exe",
         "args": [
