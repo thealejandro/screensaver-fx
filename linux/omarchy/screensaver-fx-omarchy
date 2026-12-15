@@ -44,6 +44,7 @@ OMA="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy"
 MENU="$OMA/extensions/omarchy-menu.jsonc"
 ENVD="${XDG_CONFIG_HOME:-$HOME/.config}/uwsm/env.d/60-screensaver-fx"
 LINK="$HOME/.local/bin/omarchy-launch-screensaver"
+CLI_LINK="$HOME/.local/bin/screensaver-fx-omarchy"
 QML=${SSFX_QML:-/usr/share/omarchy/shell/plugins/services/idle/Service.qml}
 LOCKSCRIPT=${SSFX_LOCK:-$(command -v omarchy-system-lock 2>/dev/null || echo /usr/bin/omarchy-system-lock)}
 REPO=https://github.com/thealejandro/screensaver-fx
@@ -455,6 +456,14 @@ cmd_enable() {
   fi
   rm -f "$STATE/disabled"
 
+  # La orden `screensaver-fx-omarchy` a mano: enlace en ~/.local/bin si no la da ya el paquete.
+  if ! command -v screensaver-fx-omarchy >/dev/null 2>&1 || [[ -L $CLI_LINK ]]; then
+    if [[ ! -e $CLI_LINK || -L $CLI_LINK ]]; then
+      mkdir -p "$HOME/.local/bin"
+      ln -sfn "$SHARE/screensaver-fx-omarchy" "$CLI_LINK"
+    fi
+  fi
+
   if [[ $mode_ == 46 ]]; then
     legacy_remove
     # PATH: el lanzador propio tiene que ir antes que el de Omarchy.
@@ -534,6 +543,9 @@ cmd_disable() {
     rm -f "$LINK"
   elif [[ -L $LINK && $(readlink -- "$LINK") == "$SHARE/shim/omarchy-launch-screensaver" ]]; then
     rm -f "$LINK" # enlace roto, pero nuestro
+  fi
+  if [[ -L $CLI_LINK && $(readlink -- "$CLI_LINK") == "$SHARE/screensaver-fx-omarchy" ]]; then
+    rm -f "$CLI_LINK"
   fi
   if [[ -f $ENVD ]] && grep -qs 'screensaver-fx/shim' "$ENVD"; then
     rm -f "$ENVD"

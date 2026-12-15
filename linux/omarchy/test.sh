@@ -194,6 +194,7 @@ new_home es
 export SSFX_LOGIN_PATH="$HOME/.local/bin:$NATIVE:/usr/bin"
 bash "$CLI" enable --quiet >/dev/null 2>&1
 LINKP="$HOME/.local/bin/omarchy-launch-screensaver"
+expect "enable deja la orden screensaver-fx-omarchy en ~/.local/bin" test -x "$HOME/.local/bin/screensaver-fx-omarchy"
 export PATH="$HOME/.local/bin:$BIN:$NATIVE:/usr/bin:/bin"
 S="$HOME/.local/state/screensaver-fx"
 
